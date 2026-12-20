@@ -1,0 +1,7 @@
+{
+ "video": "data/demo/crossing.webm",
+ "end": 300,
+ "tile": 960,
+ "imgsz": 640,
+ "conf": 0.5
+}

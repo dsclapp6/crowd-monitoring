@@ -111,6 +111,7 @@ short = [{"name": "gate", "a": [0, 10], "b": [4, 10]}]
 check("count: walking past the end of the line counts nothing", play({1: walk(9, 5, 0, 1)}, lines=short).counts["gate"] == {"in": 0, "out": 0})
 check("count: hidden while crossing still counts once", play({1: lambda t: None if 4 < t < 6 else (5, 5 + t)}, lines=gate).counts["gate"] == {"in": 1, "out": 0})
 check("count: thrown over the line for 0.3 s by a bad box counts nothing", play({1: lambda t: (5, 11 if 5 <= t < 5.3 else 9)}, lines=gate).counts["gate"] == {"in": 0, "out": 0})
+check("count: thrown over the line for half a second, then straight back, counts nothing", play({1: lambda t: (5, 11 if 5 <= t < 5.49 else 9)}, lines=gate).counts["gate"] == {"in": 0, "out": 0})
 check("count: there and back is one in, one out", play({1: lambda t: (5, 5 + min(t, 20 - t))}, lines=gate).counts["gate"] == {"in": 1, "out": 1})
 
 # --- overcrowding

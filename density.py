@@ -5,7 +5,6 @@ Layers below are named to match the published weights. The result is an estimate
 from pathlib import Path
 
 import cv2
-import numpy as np
 import timm
 import torch
 from torch import nn

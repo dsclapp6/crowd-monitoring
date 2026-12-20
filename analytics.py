@@ -90,7 +90,7 @@ class Analyzer:
             self.zones.append({**z, "poly": poly, "m2": cv2.contourArea(poly)})
         self.counts = {l["name"]: {"in": 0, "out": 0} for l in self.lines}
         self.alerts, self.state, self.side, self.anchor = [], {}, {}, {}
-        self.hist, self.last, self.t = {}, {}, None
+        self.hist, self.t = {}, None
         self.flow = {z["name"]: np.zeros(3) for z in self.zones}       # sum of unit headings (x, y), person-seconds
         self.pace = {z["name"]: deque() for z in self.zones}           # (time, median speed)
         x0, y0, x1, y1 = area
@@ -165,7 +165,7 @@ class Analyzer:
                 self.side[key] = [s, np.array(p), None]
             elif old[2] is None:
                 old[2] = t
-            if old and old[2] is not None and t - old[2] >= hold - 1e-6:
+            if old and self.side[key] is old and old[2] is not None and t - old[2] >= hold - 1e-6:
                 self.side[key] = [s, np.array(p), None]
                 hit = old[1] + (p - old[1]) * old[0] / (old[0] - s)
                 if 0 <= (hit - a) @ d <= np.linalg.norm(b - a):

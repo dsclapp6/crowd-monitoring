@@ -16,7 +16,7 @@ import cv2
 import numpy as np
 
 from analytics import Analyzer, Floor, stitch
-from render import Renderer
+from render import Renderer, blur_heads, find_faces
 from tracker import Tracker
 
 ROOT = Path(__file__).parent
@@ -149,10 +149,12 @@ def density_estimates(raw, rows, cfg, floor):
     """{frame: (whole-picture estimate, {zone: estimate}, people per m2 on the floor plan)} for the moments when boxes miss too many people.
     The network marks heads, so each block is moved down by one usual person height to reach the floor."""
     out, line = {}, height_line(rows[:, 3], rows[:, 5], rows[:, 6], raw["shape"][0]) if cfg["anchor"][1] > 0.9 else None
-    for n, d in zip(raw["dens_t"], raw["dens"]):
-        boxed = int((rows[:, 0] == n).sum())
-        # shortcut: one fixed rule (30+ people, boxes find under 75%); re-tune if a new camera triggers it wrongly
-        if cfg["density"] != "on" and not (d.sum() >= 30 and boxed < 0.75 * d.sum()):
+    total = np.array([d.sum() for d in raw["dens"]])
+    boxed = np.array([(rows[:, 0] == n).sum() for n in raw["dens_t"]])
+    for k, (n, d) in enumerate(zip(raw["dens_t"], raw["dens"])):
+        near = slice(max(0, k - 2), k + 3)               # judged over about 5 s, so the count does not flip back and forth
+        # shortcut: one fixed rule (60+ people, boxes find under 75%; below that, boxes counted better); re-tune if a new camera triggers it wrongly
+        if cfg["density"] != "on" and not (total[near].mean() >= 60 and boxed[near].sum() < 0.75 * total[near].sum()):
             continue
         r, c = np.nonzero(d > 0.02)
         px = np.c_[c, r] * 16.0 + 8
@@ -168,6 +170,14 @@ def density_estimates(raw, rows, cfg, floor):
     return out
 
 
+def blurred(cfg, raw, fps):
+    """The frames with every head blurred where one was found up to 0.3 s before or after, so a short miss shows nobody."""
+    near = max(1, round(0.3 * fps))
+    faces = {n: find_faces(im) for n, im in frames(cfg)}
+    for n, im in frames(cfg):
+        yield n, blur_heads(im, raw["dets"][abs(raw["index"] - n) <= near], np.concatenate([f for k, f in faces.items() if abs(k - n) <= near]))
+
+
 def run(cfg, raw, out, video=True):
     fps, floor = get_fps(cfg), Floor(cfg["floor"])
     rows = track(raw, cfg, fps, floor)
@@ -176,7 +186,7 @@ def run(cfg, raw, out, video=True):
     an.t0 = raw["frames"][0] / fps
     onplan = np.isfinite(rows[:, 7]) & floor.inside(rows[:, 7:9])
     view = Renderer(cfg, floor, raw["shape"], fps, out / "annotated.mp4") if video else None
-    source, live, totals = frames(cfg) if video else None, None, []
+    source, live, totals = (blurred(cfg, raw, fps) if cfg["blur"] else frames(cfg)) if video else None, None, []
     for k, n in enumerate(raw["frames"]):
         here = rows[:, 0] == n
         now, ok = rows[here], onplan[here]
@@ -187,7 +197,7 @@ def run(cfg, raw, out, video=True):
             num, im = next(source)
             assert num == n, "video and raw.npz do not match; run without --reuse"
             recent = rows[onplan & (rows[:, 0] <= n) & (rows[:, 0] > n - 2.5 * fps)]
-            view.frame(im, n / fps, an, live, now, ok, raw["dets"][raw["index"] == n], recent)
+            view.frame(im, n / fps, an, live, now, ok, recent)
     if video:
         view.close()
     save(cfg, out, raw, rows, onplan, an, totals, fps, (view.w, view.h, view.scale) if video else None)

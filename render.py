@@ -1,7 +1,6 @@
 """Draws the annotated video: the camera picture on the left, the floor plan, counts and alerts on the right.
 Colours are BGR, the order OpenCV uses."""
 import subprocess
-from collections import deque
 from pathlib import Path
 
 import cv2
@@ -9,9 +8,9 @@ import numpy as np
 
 from analytics import MEMORY
 
-PANEL, INK, DIM, BACK, ACCENT = 480, (252, 246, 240), (161, 152, 145), (23, 17, 13), (62, 136, 240)
+PANEL, INK, DIM, BACK, ACCENT = 480, (252, 246, 240), (161, 152, 145), (23, 17, 13), (255, 140, 188)
 ALERT = (73, 81, 248)
-HEAT = np.array([(0, 0, 0), (40, 70, 160), (62, 136, 240), (150, 215, 255)], np.float32)     # dark, rust, orange, cream
+HEAT = np.array([(0, 0, 0), (170, 30, 80), (255, 100, 160), (255, 225, 240)], np.float32)     # dark, violet, lilac, near white
 
 
 def text(im, s, at, size=0.5, color=INK, weight=1, back=None):
@@ -25,7 +24,7 @@ def text(im, s, at, size=0.5, color=INK, weight=1, back=None):
 
 
 def glow(im, level, strength=0.75):
-    """Lay a 0..1 map over a picture: nothing where it is 0, cream where it is 1."""
+    """Lay a 0..1 map over a picture: nothing where it is 0, near white where it is 1."""
     v = np.clip(level, 0, 1)
     pos = v * (len(HEAT) - 1)
     k = np.minimum(pos.astype(int), len(HEAT) - 2)
@@ -54,9 +53,10 @@ def blur_heads(im, boxes, faces=()):
     return np.where(mask[..., None] > 0, soft, im)
 
 
-def find_faces(net, im):
+def find_faces(im):
     """Where faces are, not whose: x, y, width, height. Looks at twice the size so that small ones are found."""
     h, w = im.shape[:2]
+    net = cv2.FaceDetectorYN.create(str(Path(__file__).parent / "models/yunet.onnx"), "", (320, 320), 0.3, 0.3, 5000)
     net.setInputSize((2 * w, 2 * h))
     found = net.detect(cv2.resize(im, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC))[1]
     return np.zeros((0, 4)) if found is None else found[:, :4] / 2
@@ -100,17 +100,12 @@ class Renderer:
         self.scale = min(1440 / w, 810 / h)
         self.w, self.h = int(w * self.scale) // 2 * 2, int(h * self.scale) // 2 * 2
         self.plan = Plan(floor.area, PANEL - 40, self.h - 350)
-        self.pipe, self.boxes, self.faces = None, deque(maxlen=5), deque(maxlen=5)
-        self.finder = cv2.FaceDetectorYN.create(str(Path(__file__).parent / "models/yunet.onnx"), "", (320, 320), 0.3, 0.3, 5000) if cfg["blur"] else None
+        self.pipe = None
         # floor squares -> picture pixels, for laying the heat on the ground
         x0, y0, *_ = floor.area
         self.warp = np.diag([self.scale, self.scale, 1]) @ floor.Hinv @ np.array([[1, 0, x0 + 0.5], [0, 1, y0 + 0.5], [0, 0, 1.0]])
 
-    def scene(self, im, level, now, boxes, zones_on, alerts, paths, colors):
-        if self.finder:                              # the last few frames too, for a head missed in this one
-            self.boxes.append(boxes)
-            self.faces.append(find_faces(self.finder, im))
-            im = blur_heads(im, np.concatenate(self.boxes), np.concatenate(self.faces))
+    def scene(self, im, level, now, zones_on, alerts, paths, colors):
         im = cv2.resize(im, (self.w, self.h), interpolation=cv2.INTER_AREA if self.scale < 1 else cv2.INTER_CUBIC)
         im = glow(im, cv2.warpPerspective(level, self.warp, (self.w, self.h)), 0.55)
         to_px = lambda p: (self.floor.to_image(p) * self.scale).astype(int)
@@ -165,7 +160,7 @@ class Renderer:
             y += 30
         return im
 
-    def frame(self, im, t, an, live, now, ok, boxes, recent):
+    def frame(self, im, t, an, live, now, ok, recent):
         """now: this frame's rows; ok: which of them are on the plan; recent: the last seconds, for trails."""
         def on(a):                                   # fresh, or a zone that is still too full
             s = an.state.get((a["zone"], a["kind"]))
@@ -185,7 +180,7 @@ class Renderer:
         # people per square metre: averaged over the last seconds, or the density estimate in a crowd the boxes miss
         seen = live[2] if live else an.live[..., 0] / min(MEMORY, max(an.t - an.t0, 1.0))
         level = np.float32(cv2.GaussianBlur(seen, (3, 3), 0) / max(0.15, seen.max()))
-        out = np.hstack([self.scene(im, level, now, boxes, zones_on, alerts, paths, colors),
+        out = np.hstack([self.scene(im, level, now, zones_on, alerts, paths, colors),
                          self.side(t, an, level, live, now, zones_on, alerts, trails, colors)])
         if self.pipe is None:
             import imageio_ffmpeg

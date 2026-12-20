@@ -1,15 +1,14 @@
 """Draws docs/steps.jpg from a real frame of the demo run. Run from the project folder, after crowd.py configs/shibuya.json:
   python docs/figures.py"""
 import sys
-from collections import deque
 from pathlib import Path
 
 import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-from crowd import ROOT, Floor, density_estimates, frames, get_fps, load_config, track
-from render import INK, Renderer, glow, heading_color, text
+from crowd import ROOT, Floor, blurred, density_estimates, get_fps, load_config, track
+from render import INK, glow, heading_color, text
 
 FRAME, CROP, GAP = 675, (560, 200, 1360, 700), 16          # the crop in the original picture: x0, y0, x1, y1
 
@@ -19,13 +18,8 @@ def main():
     raw, floor, fps = dict(np.load(ROOT / "out/shibuya/raw.npz")), Floor(cfg["floor"]), get_fps(cfg)
     rows, (x0, y0, x1, y1) = track(raw, cfg, fps, floor), CROP
     dense = density_estimates(raw, rows, cfg, floor)
-    view = Renderer({**cfg, "zones": [], "lines": []}, floor, raw["shape"], fps, None)
-    view.scale, view.w, view.h, view.boxes, view.faces = 1.0, raw["shape"][1], raw["shape"][0], deque(maxlen=5), deque(maxlen=5)
-    for n, im in frames(cfg):                              # the few frames before too: the face blur uses them
-        if n > FRAME - 5:
-            soft = view.scene(im, np.zeros((2, 2), np.float32), np.zeros((0, 9)), raw["dets"][raw["index"] == n], (), [], {}, {})
-        if n == FRAME:
-            break
+    near = {**cfg, "start": FRAME - 10, "end": FRAME + 11}
+    soft = next(im for n, im in blurred(near, raw, fps) if n == FRAME)
     now = rows[rows[:, 0] == FRAME]
     recent = rows[(rows[:, 0] <= FRAME) & (rows[:, 0] > FRAME - 2 * fps)]
     found, followed = soft.copy(), soft.copy()
@@ -45,7 +39,7 @@ def main():
                 cv2.polylines(img, [part.astype(int)], False, col, 3 if img is followed else 2, cv2.LINE_AA)
             cv2.circle(img, tuple(p[-1].astype(int).tolist()), size, col, -1, cv2.LINE_AA)
     d = raw["dens"][list(raw["dens_t"]).index(FRAME)]
-    d = cv2.resize(cv2.GaussianBlur(d, (0, 0), 1.2), (d.shape[1] * 16, d.shape[0] * 16), interpolation=cv2.INTER_CUBIC)[:view.h, :view.w]
+    d = cv2.resize(cv2.GaussianBlur(d, (0, 0), 1.2), (d.shape[1] * 16, d.shape[0] * 16), interpolation=cv2.INTER_CUBIC)[:soft.shape[0], :soft.shape[1]]
     heat = glow(soft, d / np.percentile(d, 99.5), 0.85)
     assert FRAME in dense and abs(dense[FRAME][0] - 240) < 2          # the count the README and the demo show
     tiles = []

@@ -8,7 +8,7 @@ Copy `configs/pets.json`, change it, and run `crowd.py` on it. The camera has to
 - **Small or many people?** Add `"tile": 640, "imgsz": 640`. It is slower and finds more.
 - **`conf`** is how sure the detector must be to start following someone. 0.5 is a fair start; go lower if people are missed.
 - **`lines`** count crossings from point `a` to point `b`. Swap the two points to swap "in" and "out".
-- **`density`** is `"auto"`: the estimate takes over when it sees 30 people or more and the boxes cover under 75% of them. Use `"on"` or `"off"` to decide yourself. Turn it off for cameras looking straight down, where it does not work.
+- **`density`** is `"auto"`: the estimate takes over when it sees 60 people or more and the boxes cover under 75% of them, judged over five seconds. Use `"on"` or `"off"` to decide yourself. Turn it off for cameras looking straight down, where it does not work.
 - **`zones`** are areas in meters. Each alert is on only if you set its key:
 
 | Alert | Keys | When it fires |

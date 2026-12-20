@@ -6,6 +6,8 @@ Turns video from one fixed camera into a live floor plan of a crowd: how many pe
 
 Each trail is one person and its color is their walking direction. The glow is crowd density. The marked area turns red when it holds more than one person per square meter. Click the picture for the full clip.
 
+**Try it in your browser:** [crowd.darioushclapp.com](https://crowd.darioushclapp.com). Your video stays on your device.
+
 This is real footage of Shibuya Crossing in Tokyo, with faces blurred. IDs are anonymous numbers that mean nothing outside one video: there is no face recognition. Nobody has counted this clip by hand, so its numbers are unchecked, and its meters come from an assumed average height. The biggest limit is that in a packed crowd, people often get a new number after being hidden.
 
 ## How it works
@@ -39,6 +41,8 @@ The result is in `out/shibuya/`: the video, `replay.html` (pick a number and see
 | `selfcheck.py` | checks every rule on made-up tracks, in seconds |
 | `evaluate.py` | repeats the scores below; run `train_overhead.py` first |
 
+The website is the `web/` folder: plain files, nothing to build. `python export_web.py` makes its networks, `demo/sample.py` its sample clips, and `web_check.py` (needs Node.js) proves its JavaScript gives the same tracks and counts as the Python.
+
 To use your own video, see [docs/your-own-video.md](docs/your-own-video.md).
 
 ## Accuracy and limits
@@ -52,13 +56,27 @@ Measured on public footage with published answers. IDF1 is a standard score for 
 | People crossing a line, path | 14 in, 20 out | 15 in, 20 out |
 | People crossing a line, station hall | 16 in, 7 out | 18 in, 10 out |
 | People in a marked area, packed square | 96 to 102 | 97 to 102 by density estimate |
+| Counting a crowd, three scenes | 46, 129 and 196 people on average | 46, 108 and 165 by density estimate (41, 60 and 85 by boxes) |
 | Where people stand on the floor, path | measured positions | within 0.37 m, 95% of the time |
+| Following people from overhead, detector retrained on that camera | 197 people | IDF1 87, 19 number swaps |
+| People crossing a line, overhead | 121 in, 53 out | 137 in, 67 out |
+| Finding people from overhead, camera never seen | 648 labeled | 94% found |
 | How often alerts are right on real video | no labeled footage found | **not tested** |
 
 - The tracker and the line counter were tuned on the path and the station hall, so those rows are a little flattering. [The tracker's test on unseen videos](#tracker-against-bytetrack) is below.
-- The alert rules pass 57 checks on made-up tracks. That shows they do what they say, not how often they are right in real life. The alert for a crowd suddenly running has never fired on real footage.
-- Only the path has a measured floor. Elsewhere meters, speeds and people per square meter are rough.
+- The alert rules pass 58 checks on made-up tracks. That shows they do what they say, not how often they are right in real life. The alert for a crowd suddenly running has never fired on real footage.
+- The density estimate runs low in the thickest crowds: by 16% in the two larger scenes.
+- The overhead detector was retrained on the first 60% of one camera's video and tested on the rest. Without retraining, 43% of the boxes there were wrong, and IDF1 was 60. On the unseen camera retraining made no difference, and its labels are too incomplete to count wrong boxes.
+- Only the path and the first overhead camera have a measured floor. Elsewhere meters, speeds and people per square meter are rough.
 - The camera must not move, the floor must be flat, and it works on recorded video, not a live feed.
+
+### The website against the desktop version
+
+Given the same boxes, the website's JavaScript and the Python agree on every track, count and estimate in four test videos. The difference is in finding people: the page uses a smaller network and looks at about 8 frames per second instead of every one.
+
+Eleven real street videos from Wikimedia Commons were run through the page, and one picture of each was counted by eye where that was possible. In seven of nine the page was close, never more than three people off. It fell clearly short in two (21 of about 34, 2 of about 5), both filmed with a moving camera, where small or shaded people were missed. The full list is on the page. The rule for switching from boxes to the estimate was set with some of these videos, so this is not a fully independent test.
+
+Tried in Chrome, Firefox and the engine Safari uses, on a Mac. **Not tested:** a real iPhone or Android phone, and Windows.
 
 ### Tracker against ByteTrack
 
@@ -76,7 +94,7 @@ Of the 16 ByteTrack settings tried, one would have beaten ours on the street (55
 ## Privacy
 
 - No names, no faces compared, no matching between recordings. The program stores boxes and positions, never cut-out pictures of people.
-- Heads are blurred in every video it makes. A blur can miss someone, so check before you share one. `"blur": false` turns it off.
+- Heads are blurred in every video it makes, wherever one was found up to 0.3 seconds before or after. A blur can still miss someone, so check before you share one. `"blur": false` turns it off.
 - A path can still give someone away if you know where they were and when. Treat the `out/` folder as personal data. Nothing is deleted automatically: `rm -r out/pets` removes one video's results and `rm -r out` removes all of them.
 - Before pointing this at real people, check the law where you are and tell them. An alert is a reason for a person to look, not proof.
 
@@ -86,7 +104,7 @@ One detector found under 1% of the people when the camera looked straight down, 
 
 ## Credits
 
-**Built here:** the tracker, joining of broken tracks, floor mapping and hidden-feet repair, flow, counting and alerts, tiling, the training loop for overhead cameras, the drawing and the replay page.
+**Built here:** the tracker, joining of broken tracks, floor mapping and hidden-feet repair, flow, counting and alerts, tiling, the training loop for overhead cameras, the drawing, the replay page and the website.
 
 **Built on:**
 
@@ -95,9 +113,11 @@ One detector found under 1% of the people when the camera looked straight down, 
 | [D-FINE](https://github.com/Peterande/D-FINE) person detector, through [Transformers](https://github.com/huggingface/transformers) | Apache-2.0 |
 | [ZIP-N](https://arxiv.org/abs/2506.19955) crowd density model, Ma et al. | MIT |
 | [YuNet](https://github.com/opencv/opencv_zoo) face finder, used only for blurring | MIT |
+| [ONNX Runtime Web](https://github.com/microsoft/onnxruntime), runs the networks on the website | MIT |
+| [Overpass](https://github.com/RedHatOfficial/Overpass) typeface | OFL 1.1 |
 | PyTorch, OpenCV, NumPy, SciPy, timm | BSD, Apache-2.0 or MIT |
 | [TrackEval](https://github.com/JonathonLuiten/TrackEval) and [Trackers](https://github.com/roboflow/trackers), used only for scoring | MIT, Apache-2.0 |
 
-**Footage:** the demo uses [Shibuya Crossing, Tokyo, Japan](https://commons.wikimedia.org/wiki/File:Shibuya_Crossing,_Tokyo,_Japan_(video).webm) by Basile Morin, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), cut, blurred and drawn over. The files in `demo/` and `docs/steps.jpg` carry that same license. Tests use [MOTChallenge](https://motchallenge.net) videos (CC BY-NC-SA 3.0) and the ETH Walking Pedestrians set by Pellegrini and Ess (research data with no license text). Neither is included here; `get_data.py` fetches them from their owners.
+**Footage:** the demo uses [Shibuya Crossing, Tokyo, Japan](https://commons.wikimedia.org/wiki/File:Shibuya_Crossing,_Tokyo,_Japan_(video).webm) by Basile Morin, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), cut, blurred and drawn over. The website also uses [a crossing in Tyumen](https://commons.wikimedia.org/wiki/File:Piedira_pasejo_en_strato_Respubliko_(Tjumeno).webm) by RG72, CC BY-SA 4.0, cut and blurred. The files in `demo/`, `web/sample/` and `docs/steps.jpg` carry that same license. Tests use [MOTChallenge](https://motchallenge.net/data/MOT20/) videos (CC BY-NC-SA 3.0) and the ETH Walking Pedestrians set by Pellegrini and Ess (research data with no license text). Neither is included here; `get_data.py` fetches them from their owners.
 
 The code is under the [MIT license](LICENSE).

@@ -24,6 +24,8 @@ Person detectors learn from ordinary photos, taken at eye level. Pointed at a ca
 
 Teaching it with the first 60% of that camera's video fixed it for the rest of the same video. On a different overhead camera it still missed many people. It had learned that one place better than it had learned "people from above".
 
+Later I swapped in a newer detector for other reasons, and that helped more than the teaching had. Untaught, it finds 85% of the people on the first camera and 94% of the labeled ones on the second. Teaching still pays on the camera it learned from: 99% found, and wrong boxes fall from 43% to 18%. On the second camera it changes nothing.
+
 ### Half the labels were missing
 
 A second overhead video looked like ideal extra teaching material. Its labels skip most people who are standing still, so learning from it would have taught the detector to ignore them. I used it only to check how many labeled people were found.
@@ -54,9 +56,17 @@ To check that I had not just fitted it to two videos, I kept two others aside un
 
 Blurring the top of every box sounded safe. Then I looked at the Shibuya pictures and saw a man in a white shirt with his face in full view: the detector had given him no box of his own. I added a second network that only finds faces, and the blur now covers heads from the last few frames as well.
 
+Looking back was not enough either: a head is often missed just before it is first found. The blur now looks both ways in time. Before publishing, I ran face finders over every frame of the clips and looked at each spot they pointed to.
+
 ### A mirrored floor plan
 
 One dataset lists its two floor directions in the opposite order to mine, so the plan came out mirrored: left in the video was right on the plan. No score could show it, because distances are the same in a mirror. Only looking at the picture did.
+
+### The estimate made good counts worse
+
+The crowd estimate was meant to help when people are packed. On a street crossing with about 18 people, where the boxes had found 20, it took over and said 42. It also flickered on and off from second to second.
+
+I compared both methods on the street videos. Up to about 45 people the boxes were as good or better. From about 60 up, the estimate was. So now it needs 60 people, judged over five seconds.
 
 ### Two errors that were not real
 
@@ -68,14 +78,25 @@ And in the packed square an alert stayed quiet with about 180 people in the pict
 
 I planted 19 faults in the code to see whether the automatic checks would notice. They caught 16. Two of the misses were weak checks, which I made stricter. The third fault changed nothing about the result.
 
+### Moving it into a web page
+
+The website does everything in the visitor's browser, so nobody has to send me a video. The tracking had to be written again in JavaScript. A test feeds both versions the same boxes, and they agree on every person and every count.
+
+Real videos broke the page in ways my sample had not:
+
+- With an upright phone video, the floor plan grew taller on every redraw, forever.
+- Some videos showed only black. The browser says a frame is ready before it can be drawn. A real frame is never see-through, so the page now checks that and tries again.
+- The live sample gave a poor count and no trails. I first blamed the blurred heads. Then I noticed that every bar in the chart was the same height: the page was studying one frozen picture over and over. My test server could not send parts of a file, so jumping through the video silently did nothing. The page now loads the sample whole.
+
 ## What it taught
 
 - Look at the picture. The mirrored map, the leaping trails and the visible face all passed every number I had.
 - Find out which step is wrong before fixing one. Swapping in perfect track numbers took a minute and showed that better tracking would not have fixed the line count.
+- A result that is too even is suspicious. Real crowds change; a flat chart meant a frozen picture.
 - Compare fairly or not at all. The standard tracker looked terrible until I gave it the same tuning as mine. Then the gap was real but much smaller.
 
 ## What's next
 
-- Label a few hundred frames from several overhead cameras, so the detector learns the view and not one place.
+- Label a few hundred frames from several overhead cameras, so the detector learns the view and not one place. Wrong boxes are the problem to solve there.
 - Find footage with labeled incidents. Until then nobody knows how often the alerts are wrong on real video.
 - Keep people's numbers steadier in packed crowds (still open).

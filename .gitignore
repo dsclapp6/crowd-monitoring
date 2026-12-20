@@ -3,8 +3,9 @@ __pycache__/
 .DS_Store
 # footage, weights and results: get_data.py and crowd.py make them
 data/
-models/
+/models/
 out/
 *.part
 *.mp4
 !demo/*.mp4
+!web/sample/*.mp4
