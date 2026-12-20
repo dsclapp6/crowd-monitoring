@@ -4,6 +4,8 @@ no licence text in the archive. Sources and terms are listed in README.md."""
 import io
 import ssl
 import tarfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -16,7 +18,16 @@ MOT = "https://motchallenge.net/data/"
 
 
 def get(url, **headers):
-    return urllib.request.urlopen(urllib.request.Request(url, headers=headers), context=SSL)
+    for tries in range(4):
+        try:
+            return urllib.request.urlopen(urllib.request.Request(url, headers=headers), context=SSL)
+        except urllib.error.HTTPError as e:
+            asked = e.headers.get("Retry-After", "")
+            wait = int(asked) if asked.isdigit() else 30
+            if e.code not in (429, 503) or tries == 3 or wait > 120:
+                raise
+            print(f"the server asks to wait: trying again in {wait} s", flush=True)
+            time.sleep(wait)
 
 
 class Remote(io.RawIOBase):
@@ -81,13 +92,20 @@ def main():
     for size in ("medium", "small"):
         for f in ("config.json", "model.safetensors"):
             files[f"models/dfine-{size}/{f}"] = f"{hub}ustc-community/dfine-{size}-obj2coco/resolve/main/{f}"
+    missing = []
     for name, url in files.items():
         if not (ROOT / name).exists():
             (ROOT / name).parent.mkdir(parents=True, exist_ok=True)
-            with get(url, **{"User-Agent": "crowd-monitoring-setup/1.0"}) as r:
-                part = ROOT / (name + ".part")
-                part.write_bytes(r.read())
+            try:
+                with get(url, **{"User-Agent": "crowd-monitoring-setup/1.0"}) as r:
+                    part = ROOT / (name + ".part")
+                    part.write_bytes(r.read())
+            except OSError as e:
+                missing.append(f"{name}: {e}\n  open {url} in a browser and save it there, or run this again later")
+                continue
             part.rename(ROOT / name)                     # only a finished download gets the real name
+    if missing:
+        raise SystemExit("\n".join(["could not download:", *missing]))
 
 
 if __name__ == "__main__":

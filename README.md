@@ -64,7 +64,7 @@ Measured on public footage with published answers. IDF1 is a standard score for 
 | How often alerts are right on real video | no labeled footage found | **not tested** |
 
 - The tracker and the line counter were tuned on the path and the station hall, so those rows are a little flattering. [The tracker's test on unseen videos](#tracker-against-bytetrack) is below.
-- The alert rules pass 58 checks on made-up tracks. That shows they do what they say, not how often they are right in real life. The alert for a crowd suddenly running has never fired on real footage.
+- `selfcheck.py` runs more than 80 checks on made-up tracks and pictures. They show that the alert rules do what they say and that heads come out blurred, not how often an alert is right in real life. The alert for a crowd suddenly running has never fired on real footage.
 - The density estimate runs low in the thickest crowds: by 16% in the two larger scenes.
 - The overhead detector was retrained on the first 60% of one camera's video and tested on the rest. Without retraining, 43% of the boxes there were wrong, and IDF1 was 60. On the unseen camera retraining made no difference, and its labels are too incomplete to count wrong boxes.
 - Only the path and the first overhead camera have a measured floor. Elsewhere meters, speeds and people per square meter are rough.
@@ -86,10 +86,10 @@ ByteTrack is the usual choice for this job. Both got the same boxes and were tun
 |---|---|---|
 | Path (used for tuning) | 64.7 / 89.0 | 64.4 / 88.4 |
 | Station hall (used for tuning) | 45.6 / 54.6 | **48.6 / 58.5** |
-| Night street, unseen | 49.5 / 59.6 | **52.7 / 66.2** |
-| Busy square, unseen | 27.0 / 34.6 | **33.5 / 43.9** |
+| Night street, unseen | 54.7 / 62.4 | 55.3 / 63.2 |
+| Busy square, unseen | 23.1 / 28.0 | **26.4 / 33.0** |
 
-Of the 16 ByteTrack settings tried, one would have beaten ours on the street (55.2 / 68.0), but it was not the one the tuning videos picked.
+The street and the path are close to ties. On the street ours also swaps people's numbers more often, 113 times against 79. The clear gains are in the two crowded videos. Nothing was tuned on the unseen ones.
 
 ## Privacy
 

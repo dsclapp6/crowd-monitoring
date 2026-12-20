@@ -8,6 +8,8 @@ IDs are track numbers. They start again at 1 for every video and are never compa
 """
 import argparse
 import csv
+import difflib
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -20,18 +22,57 @@ from render import Renderer, blur_heads, find_faces
 from tracker import Tracker
 
 ROOT = Path(__file__).parent
+# every setting there is: section -> (must be there, may be there)
+SETTINGS = {"config": (["video"], "name fps start end roi tile imgsz conf model anchor density blur floor lines zones".split()),
+            "floor": (["area"], ["image_points", "floor_points", "H"]),
+            "lines": (["name", "a", "b"], []),
+            "zones": (["name", "polygon"], "max_people max_density hold restricted loiter_seconds loiter_radius flow run_speed min_people".split())}
+HELPERS = {"hold": ["max_people", "max_density"], "loiter_radius": ["loiter_seconds"], "min_people": ["run_speed"]}     # do nothing alone
 KINDS = "overcrowding", "restricted", "loitering", "against_flow", "dispersal"
 
 
+def check_settings(part, where, section):
+    """Refuse a missing or unknown setting: a misspelled limit would otherwise mean an alert that never fires."""
+    must, may = SETTINGS[section]
+    for k in must:
+        if k not in part:
+            raise SystemExit(f"{where}: missing '{k}'")
+    for k in part:
+        if k not in must + may:
+            close = difflib.get_close_matches(k, must + may, 1)
+            raise SystemExit(f"{where}: unknown setting '{k}'" + (f", did you mean '{close[0]}'?" if close else f". Known: {', '.join(must + may)}"))
+        if section == "zones" and k in HELPERS and not any(h in part for h in HELPERS[k]):
+            raise SystemExit(f"{where}: '{k}' does nothing without {' or '.join(map(repr, HELPERS[k]))}")
+
+
 def load_config(path):
+    try:
+        given = json.loads(Path(path).read_text())
+    except OSError:
+        raise SystemExit(f"cannot read {path}: no such config file?")
+    except ValueError as e:
+        raise SystemExit(f"{path} is not valid JSON: {e}")
+    if not isinstance(given, dict):
+        raise SystemExit(f"{path}: a config is a list of settings in curly brackets")
+    check_settings(given, path, "config")
     cfg = {"name": Path(path).stem, "anchor": [0.5, 1.0], "model": "models/dfine-medium", "imgsz": 1280, "conf": 0.25,
-           "density": "auto", "blur": True, "zones": [], "lines": [], **json.loads(Path(path).read_text())}
-    if "video" not in cfg:
-        raise SystemExit(f"{path}: missing 'video'")
+           "density": "auto", "blur": True, "zones": [], "lines": [], **given}
+    if cfg["density"] not in ("auto", "on", "off"):
+        raise SystemExit(f"{path}: 'density' is \"auto\", \"on\" or \"off\"")
     for kind in ("zones", "lines"):
+        for n, z in enumerate(cfg[kind], 1):
+            check_settings(z, f"{path}: {z.get('name', f'number {n}')} in {kind}", kind)
         names = [z["name"] for z in cfg[kind]]
         if len(names) != len(set(names)):
             raise SystemExit(f"{path}: two {kind} share a name")
+    if "floor" in cfg:
+        check_settings(cfg["floor"], f"{path}: floor", "floor")
+        try:
+            Floor(cfg["floor"])
+        except np.linalg.LinAlgError:
+            raise SystemExit(f"{path}: the floor points do not work: check that no three are on one line")
+        except (ValueError, KeyError):
+            raise SystemExit(f"{path}: floor needs at least 4 matching image_points and floor_points")
     return cfg
 
 
@@ -57,14 +98,26 @@ def frames(cfg):
 
 
 def get_fps(cfg):
-    fps = cfg.get("fps") or cv2.VideoCapture(str(ROOT / cfg["video"])).get(cv2.CAP_PROP_FPS)
+    src = ROOT / cfg["video"]
+    if not src.exists():
+        raise SystemExit(f"no video at {src}")
+    fps = cfg.get("fps") or (0 if src.is_dir() else cv2.VideoCapture(str(src)).get(cv2.CAP_PROP_FPS))
     if not fps:
         raise SystemExit("set 'fps' in the config: this source does not say its own")
     return fps
 
 
+def made_with(cfg):
+    """Everything that decides which boxes come out, saved with them so that old boxes are never taken for new ones."""
+    weights = ROOT / cfg["model"] / "model.safetensors"
+    return json.dumps({**{k: cfg.get(k) for k in ("video", "start", "end", "roi", "model", "imgsz", "tile")},
+                       "weights": hashlib.sha256(weights.read_bytes()).hexdigest()[:16] if weights.exists() else None})
+
+
 def detect(cfg, fps):
     """Pass 1: boxes for every frame, plus a people-per-block map once a second when the density fallback is on."""
+    if not (ROOT / cfg["model"] / "model.safetensors").exists():
+        raise SystemExit(f"no model in {ROOT / cfg['model']}: run get_data.py first, or check 'model' in the config")
     from detector import Detector
     model = Detector(ROOT / cfg["model"], cfg["imgsz"], cfg.get("tile"))
     counter = None
@@ -86,7 +139,8 @@ def detect(cfg, fps):
     if not nums:
         raise SystemExit("no frames read")
     return dict(frames=np.array(nums), index=np.repeat(nums, [len(d) for d in dets]), dets=np.concatenate(dets),
-                dens_t=np.array(dens_t), dens=np.array(dens, np.float32), shape=np.array(shape))
+                dens_t=np.array(dens_t), dens=np.array(dens, np.float32), shape=np.array(shape),
+                made_with=np.array(made_with(cfg)))
 
 
 def height_line(y0, y1, conf, bottom):
@@ -220,7 +274,7 @@ def save(cfg, out, raw, rows, onplan, an, totals, fps, view):
     tracks = {}
     for r in rows[onplan]:
         tracks.setdefault(int(r[1]), []).append([int(r[0]), *np.round(r[7:9], 2).tolist(), *np.round(r[2:6]).astype(int).tolist()])
-    data = {"name": cfg["name"], "fps": fps, "first": int(raw["frames"][0]), "last": int(raw["frames"][-1]), "area": an.area, "view": view,
+    data = {"name": cfg["name"], "track_ids": summary["track_ids"], "fps": fps, "first": int(raw["frames"][0]), "last": int(raw["frames"][-1]), "area": an.area, "view": view,
             "zones": [{"name": z["name"], "polygon": z["polygon"]} for z in cfg["zones"]], "lines": cfg["lines"], "alerts": an.alerts,
             "counts": an.counts, "totals": totals, "bottlenecks": summary["bottlenecks"], "flow": summary["flow"],
             "heat": np.round(an.total[..., 0] / secs, 4).tolist(), "tracks": tracks}
@@ -238,14 +292,20 @@ def main():
     cfg = load_config(a.config)
     out = ROOT / "out" / cfg["name"]
     out.mkdir(parents=True, exist_ok=True)
+    saved = out / "raw.npz"
+    if a.reuse and not saved.exists():
+        raise SystemExit(f"nothing to reuse for {cfg['name']} yet: run once without --reuse")
     if not a.reuse:
-        np.savez_compressed(out / "raw.npz", **detect(cfg, get_fps(cfg)))
+        np.savez_compressed(saved, **detect(cfg, get_fps(cfg)))
     if "floor" not in cfg:
         raise SystemExit(f"detection saved. Now add 'floor' to {a.config}: measured points, or a guess from\n"
-                         f"  python guess_floor.py '{out / 'raw.npz'}'\nthen run again with --reuse")
+                         f"  python guess_floor.py '{saved}'\nthen run again with --reuse")
     if a.no_video:
         (out / "annotated.mp4").unlink(missing_ok=True)
-    run(cfg, dict(np.load(out / "raw.npz")), out, not a.no_video)
+    raw = dict(np.load(saved))
+    if str(raw.get("made_with")) != made_with(cfg) or (cfg["density"] != "off" and not len(raw["dens"])):
+        raise SystemExit("the saved boxes were made with other settings: run again without --reuse")
+    run(cfg, raw, out, not a.no_video)
     print("wrote", out)
 
 

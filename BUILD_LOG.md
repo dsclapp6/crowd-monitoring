@@ -50,7 +50,7 @@ The first version of my own tracker lost to ByteTrack, the usual choice, on the 
 
 In the crowd, its trails leapt from person to person. A box shrinks and grows as bodies overlap, but the top of the head mostly stays visible, so now a pairing looks doubtful if the head would have to leap.
 
-To check that I had not just fitted it to two videos, I kept two others aside until the design was settled. It beat ByteTrack there too. I changed one thing after first looking at them, the head rule, but chose it on the first two videos only.
+To check that I had not just fitted it to two videos, I kept two others aside until the design was settled. It came out ahead of ByteTrack there too, clearly on the busy square and barely on the street. I changed one thing after first looking at them, the head rule, but chose it on the first two videos only.
 
 ### A blur that missed a face
 
@@ -87,6 +87,16 @@ Real videos broke the page in ways my sample had not:
 - With an upright phone video, the floor plan grew taller on every redraw, forever.
 - Some videos showed only black. The browser says a frame is ready before it can be drawn. A real frame is never see-through, so the page now checks that and tries again.
 - The live sample gave a poor count and no trails. I first blamed the blurred heads. Then I noticed that every bar in the chart was the same height: the page was studying one frozen picture over and over. My test server could not send parts of a file, so jumping through the video silently did nothing. The page now loads the sample whole.
+
+### Testing the tests
+
+Someone testing the project broke it on purpose, one line at a time, to see whether the self-check would notice. It missed 9 of 23 faults. The worst: with blurring switched off in the demo video, every check still passed, because I had only tested the blur on its own. Now a check runs pictures through the whole program and compares the heads in the finished video with an unblurred copy. It even notices one unblurred frame. The other missed faults got a check too.
+
+The same person reran my comparison with ByteTrack and got other numbers for the two unseen videos. My boxes for those two had been saved before I changed how the picture is cut up, and the scoring had quietly used the old ones. With the right boxes my lead on the street shrank to almost nothing. Saved boxes now carry the settings that made them, and the program refuses them if anything differs. I compared a few frames of every other saved file with fresh ones: all matched.
+
+A misspelled setting was worse than it looked. With `max_peple` instead of `max_people`, the program ran happily and the alert could never fire. Now it stops and suggests the right name.
+
+A last check was to install everything again from nothing, as a stranger would. The site that hosts the sample footage refused, because I had downloaded too much from it that day, and the setup stopped there. Now it fetches everything else and says which file to save by hand.
 
 ## What it taught
 

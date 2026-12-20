@@ -48,7 +48,7 @@ if(hasVideo&&location.protocol!=='file:')fetch('annotated.mp4').then(r=>r.ok?r.b
 if(hasVideo){const[w,h]=D.view;$('cam').style.aspectRatio=w+'/'+h;v.onerror=()=>{hasVideo=false;$('cambox').hidden=true}}else $('cambox').hidden=true;
 const row=(dl,k,t)=>{const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=k;b.textContent=t;dl.append(a,b)};
 const st=$('stats'),FL=D.flow,est=D.totals.map(r=>r[2]).filter(x=>x!=null);
-row(st,'Track IDs',Object.keys(D.tracks).length);row(st,'Most tracked at once',Math.max(...D.totals.map(r=>r[1])));
+const onPlan=Object.keys(D.tracks).length;row(st,'Track IDs',D.track_ids+(onPlan<D.track_ids?` (${onPlan} on the floor plan)`:''));row(st,'Most tracked at once',Math.max(...D.totals.map(r=>r[1])));
 if(est.length)row(st,'Highest density estimate','~'+Math.max(...est));
 row(st,'Average speed',FL.mean_speed==null?'none':FL.mean_speed+' m/s');row(st,'Share moving one way',FL.one_way==null?'none':Math.round(FL.one_way*100)+'%');
 for(const[k,c]of Object.entries(D.counts))row(st,k,c.in+' in, '+c.out+' out');

@@ -1,6 +1,6 @@
 # Use your own video
 
-Copy `configs/pets.json`, change it, and run `crowd.py` on it. The camera has to stand still and look down at a flat floor.
+Copy `configs/pets.json`, change it, and run `crowd.py` on it. The camera has to stand still and look down at a flat floor. A misspelled or missing setting stops the program with a line that says which one.
 
 - **`video`** is a video file or a folder of JPG pictures. A folder also needs `fps`.
 - **`floor`** turns pixels into meters. Measure at least four spots on the ground. List their pixels in `image_points` and their meters in `floor_points`. `area` is the part of the floor to draw: `[x0, y0, x1, y1]`.

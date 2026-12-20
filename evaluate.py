@@ -13,7 +13,7 @@ import numpy as np
 from scipy.optimize import linear_sum_assignment
 
 from analytics import Analyzer, Floor
-from crowd import ROOT, detect, follow, get_fps, load_config, track
+from crowd import ROOT, detect, follow, get_fps, load_config, made_with, track
 from detector import Detector
 from tracker import Tracker, iou
 
@@ -43,12 +43,18 @@ def score(gt, tr, sim):
 
 
 def cached(cfg, key, model=None, imgsz=None):
-    p = OUT.parent / key / "raw.npz"                    # crowd.py already ran this one
-    if not p.exists():
-        p = OUT / f"{key}.npz"
-    if not p.exists():
-        np.savez_compressed(p, **detect({**cfg, "density": "off", "model": model or cfg["model"], "imgsz": imgsz or cfg["imgsz"]}, get_fps(cfg)))
-    return dict(np.load(p))
+    """Saved boxes, but only if they were made with exactly these settings. Anything else is detected again."""
+    cfg = {**cfg, "density": "off", "model": model or cfg["model"], "imgsz": imgsz or cfg["imgsz"]}
+    own = OUT / f"{key}.npz"
+    for p in (OUT.parent / key / "raw.npz", own):       # the first is there if crowd.py already ran this one
+        if p.exists():
+            raw = dict(np.load(p))
+            if str(raw.get("made_with")) == made_with(cfg):
+                return raw
+            print(f"{p.parent.name}/{p.name} was made with other settings: not used")
+    raw = detect(cfg, get_fps(cfg))
+    np.savez_compressed(own, **raw)
+    return raw
 
 
 def truth(name):
