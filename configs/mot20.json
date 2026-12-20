@@ -1,0 +1,16 @@
+{
+ "video": "data/MOT20/train/MOT20-01/img1",
+ "fps": 25,
+ "tile": 640,
+ "imgsz": 640,
+ "conf": 0.5,
+ "floor": {
+  "H": [[5.7905, 0, -5558.8823], [0, 40, -19495.5731], [0, 1, -181.6508]],
+  "area": [-7, 2, 9, 27]
+ },
+ "lines": [{"name": "hall", "a": [-5, 20], "b": [5, 20]}],
+ "zones": [
+  {"name": "right side", "polygon": [[0, 11], [6, 11], [6, 23], [0, 23]], "max_people": 20, "loiter_seconds": 12, "loiter_radius": 1},
+  {"name": "ticket side", "polygon": [[-6, 11], [0, 11], [0, 23], [-6, 23]], "flow": "auto", "run_speed": 2.5}
+ ]
+}

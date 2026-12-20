@@ -1,0 +1,103 @@
+# Crowd Monitoring
+
+Turns video from one fixed camera into a live floor plan of a crowd: how many people, how dense, which way they walk, and an alert when an area gets too full.
+
+<a href="demo/demo.mp4"><img src="demo/demo.webp" width="100%" alt="Shibuya Crossing from above. Colored trails follow people across the street, a marked area turns red with the label overcrowding, and a floor plan on the right shows everyone from straight above. The counter reads about 240 people."></a>
+
+Each trail is one person and its color is their walking direction. The glow is crowd density. The marked area turns red when it holds more than one person per square meter. Click the picture for the full clip.
+
+This is real footage of Shibuya Crossing in Tokyo, with faces blurred. IDs are anonymous numbers that mean nothing outside one video: there is no face recognition. Nobody has counted this clip by hand, so its numbers are unchecked, and its meters come from an assumed average height. The biggest limit is that in a packed crowd, people often get a new number after being hidden.
+
+## How it works
+
+![Four views of the same moment: boxes around people, trails that follow them, the floor plan from above, and a glow where the crowd is thick.](docs/steps.jpg)
+
+1. **Find.** A neural network draws a box around each person. Big pictures are cut into tiles so distant people stay large enough to see.
+2. **Follow.** The tracker guesses where each person will be next and pairs the guesses with the new boxes. It uses position and motion only, never what someone looks like.
+3. **Map.** A homography, a formula that maps one flat surface to another, turns the spot under a person's feet into meters on the floor. Flow, line counts and alerts are worked out there.
+4. **Estimate.** In a thick crowd many people have no box. A second network then estimates how many people are in each part of the picture, and everything based on it says "density estimate".
+
+## Try it
+
+Tested with Python 3.13 on a Mac with Apple silicon. The download is about 1 GB of footage and models.
+
+```bash
+git clone https://github.com/dsclapp6/crowd-monitoring.git && cd crowd-monitoring
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python get_data.py
+.venv/bin/python crowd.py configs/shibuya.json
+```
+
+The result is in `out/shibuya/`: the video, `replay.html` (pick a number and see that person's whole path), `tracks.csv` and `alerts.json`.
+
+| Command (after `.venv/bin/python`) | What it does |
+|---|---|
+| `crowd.py configs/pets.json` | a quiet path, with measured floor points and four kinds of alert |
+| `crowd.py configs/mot20.json` | a station hall; `dense.json` is a packed square at night |
+| `crowd.py configs/pets.json --reuse` | after changing a zone: skips the slow detection step |
+| `crowd.py configs/pets.json --no-video` | keeps tracks only, writes no pictures of people |
+| `selfcheck.py` | checks every rule on made-up tracks, in seconds |
+| `evaluate.py` | repeats the scores below; run `train_overhead.py` first |
+
+To use your own video, see [docs/your-own-video.md](docs/your-own-video.md).
+
+## Accuracy and limits
+
+Measured on public footage with published answers. IDF1 is a standard score for keeping the right number on the right person; 100 is perfect.
+
+| Test | Truth | Result |
+|---|---|---|
+| Following people on a quiet path | 19 people | IDF1 88, 3 number swaps |
+| Following people in a busy station hall | 74 people | IDF1 59, 177 number swaps |
+| People crossing a line, path | 14 in, 20 out | 15 in, 20 out |
+| People crossing a line, station hall | 16 in, 7 out | 18 in, 10 out |
+| People in a marked area, packed square | 96 to 102 | 97 to 102 by density estimate |
+| Where people stand on the floor, path | measured positions | within 0.37 m, 95% of the time |
+| How often alerts are right on real video | no labeled footage found | **not tested** |
+
+- The tracker and the line counter were tuned on the path and the station hall, so those rows are a little flattering. [The tracker's test on unseen videos](#tracker-against-bytetrack) is below.
+- The alert rules pass 57 checks on made-up tracks. That shows they do what they say, not how often they are right in real life. The alert for a crowd suddenly running has never fired on real footage.
+- Only the path has a measured floor. Elsewhere meters, speeds and people per square meter are rough.
+- The camera must not move, the floor must be flat, and it works on recorded video, not a live feed.
+
+### Tracker against ByteTrack
+
+ByteTrack is the usual choice for this job. Both got the same boxes and were tuned on the same two videos. Each cell is HOTA, which weighs finding people and keeping their numbers equally, then IDF1.
+
+| Video | ByteTrack | Ours |
+|---|---|---|
+| Path (used for tuning) | 64.7 / 89.0 | 64.4 / 88.4 |
+| Station hall (used for tuning) | 45.6 / 54.6 | **48.6 / 58.5** |
+| Night street, unseen | 49.5 / 59.6 | **52.7 / 66.2** |
+| Busy square, unseen | 27.0 / 34.6 | **33.5 / 43.9** |
+
+Of the 16 ByteTrack settings tried, one would have beaten ours on the street (55.2 / 68.0), but it was not the one the tuning videos picked.
+
+## Privacy
+
+- No names, no faces compared, no matching between recordings. The program stores boxes and positions, never cut-out pictures of people.
+- Heads are blurred in every video it makes. A blur can miss someone, so check before you share one. `"blur": false` turns it off.
+- A path can still give someone away if you know where they were and when. Treat the `out/` folder as personal data. Nothing is deleted automatically: `rm -r out/pets` removes one video's results and `rm -r out` removes all of them.
+- Before pointing this at real people, check the law where you are and tell them. An alert is a reason for a person to look, not proof.
+
+## The story
+
+One detector found under 1% of the people when the camera looked straight down, and one bug counted people walking through a line they never reached: [the build log](BUILD_LOG.md) has the rest.
+
+## Credits
+
+**Built here:** the tracker, joining of broken tracks, floor mapping and hidden-feet repair, flow, counting and alerts, tiling, the training loop for overhead cameras, the drawing and the replay page.
+
+**Built on:**
+
+| What | License |
+|---|---|
+| [D-FINE](https://github.com/Peterande/D-FINE) person detector, through [Transformers](https://github.com/huggingface/transformers) | Apache-2.0 |
+| [ZIP-N](https://arxiv.org/abs/2506.19955) crowd density model, Ma et al. | MIT |
+| [YuNet](https://github.com/opencv/opencv_zoo) face finder, used only for blurring | MIT |
+| PyTorch, OpenCV, NumPy, SciPy, timm | BSD, Apache-2.0 or MIT |
+| [TrackEval](https://github.com/JonathonLuiten/TrackEval) and [Trackers](https://github.com/roboflow/trackers), used only for scoring | MIT, Apache-2.0 |
+
+**Footage:** the demo uses [Shibuya Crossing, Tokyo, Japan](https://commons.wikimedia.org/wiki/File:Shibuya_Crossing,_Tokyo,_Japan_(video).webm) by Basile Morin, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), cut, blurred and drawn over. The files in `demo/` and `docs/steps.jpg` carry that same license. Tests use [MOTChallenge](https://motchallenge.net) videos (CC BY-NC-SA 3.0) and the ETH Walking Pedestrians set by Pellegrini and Ess (research data with no license text). Neither is included here; `get_data.py` fetches them from their owners.
+
+The code is under the [MIT license](LICENSE).

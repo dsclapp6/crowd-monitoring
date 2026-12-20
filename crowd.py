@@ -1,0 +1,243 @@
+"""Crowd monitoring: video + zone config -> annotated video, tracks, alerts and a replay page.
+
+  python crowd.py configs/pets.json             full run, writes out/pets/
+  python crowd.py configs/pets.json --reuse     zones or lines changed: skip detection, reuse out/pets/raw.npz
+  python crowd.py configs/pets.json --no-video  keep tracks only, write no pictures of people
+
+IDs are track numbers. They start again at 1 for every video and are never compared between videos.
+"""
+import argparse
+import csv
+import json
+import math
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from analytics import Analyzer, Floor, stitch
+from render import Renderer
+from tracker import Tracker
+
+ROOT = Path(__file__).parent
+KINDS = "overcrowding", "restricted", "loitering", "against_flow", "dispersal"
+
+
+def load_config(path):
+    cfg = {"name": Path(path).stem, "anchor": [0.5, 1.0], "model": "models/dfine-medium", "imgsz": 1280, "conf": 0.25,
+           "density": "auto", "blur": True, "zones": [], "lines": [], **json.loads(Path(path).read_text())}
+    if "video" not in cfg:
+        raise SystemExit(f"{path}: missing 'video'")
+    for kind in ("zones", "lines"):
+        names = [z["name"] for z in cfg[kind]]
+        if len(names) != len(set(names)):
+            raise SystemExit(f"{path}: two {kind} share a name")
+    return cfg
+
+
+def frames(cfg):
+    """Yield (frame number, image) from a video file or a folder of jpgs, within cfg start/end."""
+    src, start, end = ROOT / cfg["video"], cfg.get("start", 0), cfg.get("end", float("inf"))
+    if src.is_dir():
+        for n, f in enumerate(sorted(src.glob("*.jpg"))):
+            if start <= n < end:
+                yield n, cv2.imread(str(f))
+        return
+    cap, n = cv2.VideoCapture(str(src)), 0
+    if not cap.isOpened():
+        raise SystemExit(f"cannot open {src}")
+    while n < end:
+        # read through instead of seeking: seeking is off by a few frames in some files
+        ok, im = cap.read() if n >= start else (cap.grab(), None)
+        if not ok:
+            return
+        if n >= start:
+            yield n, im
+        n += 1
+
+
+def get_fps(cfg):
+    fps = cfg.get("fps") or cv2.VideoCapture(str(ROOT / cfg["video"])).get(cv2.CAP_PROP_FPS)
+    if not fps:
+        raise SystemExit("set 'fps' in the config: this source does not say its own")
+    return fps
+
+
+def detect(cfg, fps):
+    """Pass 1: boxes for every frame, plus a people-per-block map once a second when the density fallback is on."""
+    from detector import Detector
+    model = Detector(ROOT / cfg["model"], cfg["imgsz"], cfg.get("tile"))
+    counter = None
+    if cfg["density"] != "off":
+        from density import DensityCounter
+        counter = DensityCounter()
+    x0, y0, x1, y1 = cfg.get("roi") or (0, 0, None, None)      # detect only in this part of the picture
+    nums, dets, dens_t, dens, shape = [], [], [], [], None
+    for k, (n, im) in enumerate(frames(cfg)):
+        shape = im.shape[:2]
+        b = model(im[y0:y1, x0:x1])
+        dets.append(b + [x0, y0, x0, y0, 0])
+        nums.append(n)
+        if counter and k % max(1, round(fps)) == 0:
+            dens_t.append(n)
+            dens.append(counter(im))
+        if k % 200 == 0:
+            print(f"  frame {n}: {len(b)} boxes", flush=True)
+    if not nums:
+        raise SystemExit("no frames read")
+    return dict(frames=np.array(nums), index=np.repeat(nums, [len(d) for d in dets]), dets=np.concatenate(dets),
+                dens_t=np.array(dens_t), dens=np.array(dens, np.float32), shape=np.array(shape))
+
+
+def height_line(y0, y1, conf, bottom):
+    """In this view, how tall is a person whose feet are at row y? Returns k, c of height = k * y + c."""
+    good = (conf > 0.6) & (y1 < bottom - 5)
+    tall, foot = (y1 - y0)[good], y1[good]
+    if len(foot) < 50:
+        return None
+    for _ in range(5):                                  # drop half-hidden people, then fit again
+        k, c = np.polyfit(foot, tall, 1)
+        err = tall - (k * foot + c)
+        keep = abs(err) <= 1.5 * err.std() + 1e-6
+        tall, foot = tall[keep], foot[keep]
+    return (k, c) if 0 < k < 0.9 else None
+
+
+def feet(rows, bottom):
+    """Row of the feet for every box. When legs are hidden the box ends too high and the person seems to jump
+    metres away, so short boxes get their feet from the head position plus that person's usual height."""
+    y0, y1 = rows[:, 3], rows[:, 5].copy()
+    line = height_line(y0, y1, rows[:, 6], bottom)
+    if line is None:
+        return y1
+    k, c = line
+    ratio = (y1 - y0) / np.maximum(k * y1 + c, 1)
+    for i in np.unique(rows[:, 1]):
+        m = rows[:, 1] == i
+        r = np.clip(np.percentile(ratio[m], 80), 0.8, 1.2)     # this person's height against the average
+        full = (y0[m] + r * c) / (1 - r * k)
+        a = np.clip((ratio[m] / r - 0.75) / 0.2, 0, 1)         # 1 = whole body in the box, 0 = legs hidden; blend between
+        y1[m] = a * y1[m] + (1 - a) * full
+    return y1
+
+
+def follow(raw, tr):
+    """Feed every frame's boxes to tracker tr -> rows of frame, id, x0, y0, x1, y1, conf."""
+    rows = []
+    for n in raw["frames"]:
+        o = tr.update(raw["dets"][raw["index"] == n].astype(float))
+        rows.append(np.c_[np.full(len(o), n), o[:, 4], o[:, :4], o[:, 5]])
+    rows = np.concatenate(rows)
+    ids, seen = np.unique(rows[:, 1], return_counts=True)
+    return rows[np.isin(rows[:, 1], ids[seen >= 3])]           # one- and two-frame tracks are mostly false boxes
+
+
+def track(raw, cfg, fps, floor, use_stitch=True, fix_feet=True):
+    """Boxes -> rows of frame, id, x0, y0, x1, y1, conf, X, Y."""
+    rows = follow(raw, Tracker(fps, sure=cfg["conf"]))
+    ax, ay = cfg["anchor"]
+    low = feet(rows, raw["shape"][0]) if ay > 0.9 and len(rows) and fix_feet else rows[:, 5]
+    xy = floor.to_floor(np.c_[rows[:, 2] + ax * (rows[:, 4] - rows[:, 2]), rows[:, 3] + ay * (low - rows[:, 3])])
+    if use_stitch:
+        rows[:, 1] = stitch(rows[:, 0], rows[:, 1], xy, fps)
+    if len(rows):
+        rows[:, 1] = np.unique(rows[:, 1], return_inverse=True)[1] + 1
+    return np.c_[rows, xy]
+
+
+def density_estimates(raw, rows, cfg, floor):
+    """{frame: (whole-picture estimate, {zone: estimate}, people per m2 on the floor plan)} for the moments when boxes miss too many people.
+    The network marks heads, so each block is moved down by one usual person height to reach the floor."""
+    out, line = {}, height_line(rows[:, 3], rows[:, 5], rows[:, 6], raw["shape"][0]) if cfg["anchor"][1] > 0.9 else None
+    for n, d in zip(raw["dens_t"], raw["dens"]):
+        boxed = int((rows[:, 0] == n).sum())
+        # shortcut: one fixed rule (30+ people, boxes find under 75%); re-tune if a new camera triggers it wrongly
+        if cfg["density"] != "on" and not (d.sum() >= 30 and boxed < 0.75 * d.sum()):
+            continue
+        r, c = np.nonzero(d > 0.02)
+        px = np.c_[c, r] * 16.0 + 8
+        if line:
+            px[:, 1] = (px[:, 1] + line[1]) / (1 - line[0])
+        xy, w = floor.to_floor(px), d[r, c]
+        ok = np.isfinite(xy).all(1)
+        est = {z["name"]: float(sum(v for p, v in zip(xy[ok], w[ok]) if cv2.pointPolygonTest(
+            np.array(z["polygon"], np.float32), tuple(map(float, p)), False) >= 0)) for z in cfg["zones"]}
+        x0, y0, x1, y1 = floor.area
+        plan, *_ = np.histogram2d(xy[ok, 1], xy[ok, 0], [math.ceil(y1 - y0), math.ceil(x1 - x0)], [[y0, y0 + math.ceil(y1 - y0)], [x0, x0 + math.ceil(x1 - x0)]], weights=w[ok])
+        out[int(n)] = float(d.sum()), est, plan
+    return out
+
+
+def run(cfg, raw, out, video=True):
+    fps, floor = get_fps(cfg), Floor(cfg["floor"])
+    rows = track(raw, cfg, fps, floor)
+    dense = density_estimates(raw, rows, cfg, floor)
+    an = Analyzer(floor.area, cfg["zones"], cfg["lines"])
+    an.t0 = raw["frames"][0] / fps
+    onplan = np.isfinite(rows[:, 7]) & floor.inside(rows[:, 7:9])
+    view = Renderer(cfg, floor, raw["shape"], fps, out / "annotated.mp4") if video else None
+    source, live, totals = frames(cfg) if video else None, None, []
+    for k, n in enumerate(raw["frames"]):
+        here = rows[:, 0] == n
+        now, ok = rows[here], onplan[here]
+        live = dense.get(int(n), live if k % max(1, round(fps)) else None)
+        an.step(n / fps, now[ok, 1], now[ok, 7:9], live and live[1])
+        totals.append([int(n), len(now), round(live[0]) if live else None])
+        if video:
+            num, im = next(source)
+            assert num == n, "video and raw.npz do not match; run without --reuse"
+            recent = rows[onplan & (rows[:, 0] <= n) & (rows[:, 0] > n - 2.5 * fps)]
+            view.frame(im, n / fps, an, live, now, ok, raw["dets"][raw["index"] == n], recent)
+    if video:
+        view.close()
+    save(cfg, out, raw, rows, onplan, an, totals, fps, (view.w, view.h, view.scale) if video else None)
+
+
+def save(cfg, out, raw, rows, onplan, an, totals, fps, view):
+    with open(out / "tracks.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow("frame time id x0 y0 x1 y1 conf floor_x floor_y".split())
+        w.writerows([int(r[0]), round(r[0] / fps, 3), int(r[1]), *np.round(r[2:6], 1), round(r[6], 2), *np.round(r[7:9], 2)] for r in rows)
+    est = [e for *_, e in totals if e is not None]
+    summary = {"video": cfg["video"], "seconds": round(len(raw["frames"]) / fps, 1), "track_ids": len(np.unique(rows[:, 1])),
+               "peak_tracked": max(n for _, n, _ in totals), "peak_density_estimate": max(est) if est else None,
+               "share_of_time_on_density_estimate": round(len(est) / len(totals), 2),
+               "flow": an.flow_summary(), "line_counts": an.counts, "bottlenecks": an.bottlenecks()[:10],
+               "alerts": {k: sum(a["kind"] == k for a in an.alerts) for k in KINDS}}
+    (out / "summary.json").write_text(json.dumps(summary, indent=1))
+    (out / "alerts.json").write_text(json.dumps(an.alerts, indent=1))
+    secs = len(raw["frames"]) / fps
+    tracks = {}
+    for r in rows[onplan]:
+        tracks.setdefault(int(r[1]), []).append([int(r[0]), *np.round(r[7:9], 2).tolist(), *np.round(r[2:6]).astype(int).tolist()])
+    data = {"name": cfg["name"], "fps": fps, "first": int(raw["frames"][0]), "last": int(raw["frames"][-1]), "area": an.area, "view": view,
+            "zones": [{"name": z["name"], "polygon": z["polygon"]} for z in cfg["zones"]], "lines": cfg["lines"], "alerts": an.alerts,
+            "counts": an.counts, "totals": totals, "bottlenecks": summary["bottlenecks"], "flow": summary["flow"],
+            "heat": np.round(an.total[..., 0] / secs, 4).tolist(), "tracks": tracks}
+    page = (ROOT / "replay_template.html").read_text()
+    (out / "replay.html").write_text(page.replace("/*DATA*/null", json.dumps(data).replace("</", "<\\/")))
+    print(json.dumps(summary, indent=1))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("config")
+    ap.add_argument("--reuse", action="store_true")
+    ap.add_argument("--no-video", action="store_true")
+    a = ap.parse_args()
+    cfg = load_config(a.config)
+    out = ROOT / "out" / cfg["name"]
+    out.mkdir(parents=True, exist_ok=True)
+    if not a.reuse:
+        np.savez_compressed(out / "raw.npz", **detect(cfg, get_fps(cfg)))
+    if "floor" not in cfg:
+        raise SystemExit(f"detection saved. Now add 'floor' to {a.config}: measured points, or a guess from\n"
+                         f"  python guess_floor.py '{out / 'raw.npz'}'\nthen run again with --reuse")
+    if a.no_video:
+        (out / "annotated.mp4").unlink(missing_ok=True)
+    run(cfg, dict(np.load(out / "raw.npz")), out, not a.no_video)
+    print("wrote", out)
+
+
+if __name__ == "__main__":
+    main()
