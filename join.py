@@ -20,18 +20,22 @@ ALIKE, STEEP = 0.80, 12.0       # clothing likeness that says nothing either way
 
 
 def clothes(im, box, bins=(8, 3, 3)):
-    """Colors of the upper and the lower body, as two histograms. The head is left out."""
-    import cv2
-    x0, y0, x1, y1 = box[:4]
-    w, h, parts = x1 - x0, y1 - y0, []
+    """Colors of the upper and the lower body, as two histograms. The head is left out. im: BGR. None if the box is too small."""
+    (h, w), (x0, y0, x1, y1), parts = im.shape[:2], box[:4], []
+    near = lambda v: int(np.floor(v + 0.5))
     for top, end in ((0.18, 0.48), (0.52, 0.85)):
-        c = im[max(0, round(y0 + top * h)):max(0, round(y0 + end * h)), max(0, round(x0 + 0.25 * w)):max(0, round(x0 + 0.75 * w))]
-        if c.size < 3 * 12:
+        c = im[max(0, near(y0 + top * (y1 - y0))):max(0, min(h, near(y0 + end * (y1 - y0)))),
+               max(0, near(x0 + 0.25 * (x1 - x0))):max(0, min(w, near(x0 + 0.75 * (x1 - x0))))].reshape(-1, 3).astype(float)
+        if len(c) < 12:
             return None
-        hsv = cv2.cvtColor(c, cv2.COLOR_BGR2HSV).reshape(-1, 3)
-        q = np.minimum(hsv * bins // [180, 256, 256], np.array(bins) - 1).astype(int)
-        q[q[:, 1] == 0, 0] = 0                                  # gray has no hue worth trusting
-        n = np.bincount(q[:, 0] * bins[1] * bins[2] + q[:, 1] * bins[2] + q[:, 2], minlength=np.prod(bins))
+        blue, green, red = c.T
+        high = c.max(1)
+        d = high - c.min(1)
+        z = np.maximum(d, 1)
+        hue = np.where(high == red, (green - blue) / z, np.where(high == green, 2 + (blue - red) / z, 4 + (red - green) / z)) % 6
+        q = [np.minimum(v * n // of, n - 1).astype(int) for v, n, of in ((hue, bins[0], 6), (d / np.maximum(high, 1) * 255, bins[1], 256), (high, bins[2], 256))]
+        q[0][q[1] == 0] = 0                                     # gray has no hue worth trusting
+        n = np.bincount((q[0] * bins[1] + q[1]) * bins[2] + q[2], minlength=np.prod(bins))
         parts.append(n / n.sum() / 2)
     return np.concatenate(parts)
 

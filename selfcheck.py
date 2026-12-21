@@ -12,6 +12,7 @@ import numpy as np
 import crowd
 import evaluate
 from analytics import Analyzer, Floor, stitch
+from concourse import agreement, concourse
 from detector import Detector, tiles
 from join import join
 from render import blur_heads, find_faces
@@ -372,6 +373,12 @@ check("cameras: two people in one view are never joined", len(set(cameras({1: la
 truth, got, r = cameras(row, A)
 mix = RNG.permutation(len(r))
 check("cameras: the order of the rows does not matter", (join(r[mix, 0].astype(int), r[mix, 1].astype(int), r[mix, 2], r[mix, 3:5], r[mix, 5], {}) == got[mix]).all())
+halls = []
+for seed in range(3):
+    r, look, truth = concourse(seed)
+    halls.append([agreement(truth, join(r[:, 0].astype(int), r[:, 1].astype(int), r[:, 2], r[:, 3:5], r[:, 5], known)) for known in (look, {})])
+check("cameras: a busy made-up hall keeps over 92% of sightings under the right number", min(a for a, _ in halls) > 0.92)
+check("cameras: clothing helps on average", np.mean([a - b for a, b in halls]) > 0.01)
 check("cameras: no sightings, no people", len(join(*[np.zeros(0)] * 3, np.zeros((0, 2)), np.zeros(0), {})) == 0)
 
 print(f"\n{check.failed} failed" if check.failed else "\nall checks passed")
