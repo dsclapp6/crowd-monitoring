@@ -14,6 +14,7 @@ a{color:inherit;text-decoration-color:var(--pink);text-underline-offset:4px}
 #video{position:absolute;width:2px;height:2px;opacity:0;pointer-events:none}
 /* a shade under the words, so they stay readable over a bright street */
 #stage::after{content:"";position:absolute;inset:auto 0 0 0;height:62%;background:linear-gradient(to top,rgba(20,16,21,.92),rgba(20,16,21,.55) 45%,transparent);pointer-events:none}
+#stage[data-result]::before{content:"";position:absolute;z-index:1;inset:0 0 auto 0;height:280px;background:linear-gradient(to bottom,rgba(20,16,21,.85),rgba(20,16,21,.7) 60%,transparent);pointer-events:none}
 
 #bar{position:absolute;inset:0 0 auto 0;height:4px;z-index:4;background:var(--line)}
 #bar i{display:block;height:100%;width:0;background:var(--pink);transition:width .2s}
@@ -48,6 +49,8 @@ input[type=number]{width:96px}
 #panel .read{font:600 30px/1.1 Shoulders,sans-serif;letter-spacing:.01em;margin-bottom:6px;display:block}
 #panel #areaNote,#panel #alerts{color:var(--soft)}
 #panel label{white-space:nowrap}
+#panel label+label{margin-left:18px}
+#panel [data-for=floor] input{width:64px}
 #panel .read input{font-family:Figtree;font-size:18px;margin-left:8px;vertical-align:middle}
 #alerts button{min-height:40px;padding:4px 0;color:var(--pink);text-decoration:underline}
 
