@@ -197,6 +197,7 @@ with tempfile.TemporaryDirectory() as tmp:
     slipped = [k for s, bad in wrong.items() for k, v in bad.items()
                if not refused({k: v} if s == "config" else {s: {**good[s], k: v}} if s == "floor" else {s: [{**good[s], k: v}]}, f"'{k}' should be")]
     check(f"settings: every one is refused with the wrong kind of value {slipped or ''}", not slipped)
+    check("settings: a part of the picture is refused with a minus or a fraction", all(refused({"roi": r}, "'roi' should be") for r in ([-5, 0, 9, 9], [0.5, 0, 9, 9])))
     check("settings: a list where an area belongs is refused", refused({"zones": [[0, 0]]}, "curly brackets") and refused("[]", "curly brackets"))
     check("settings: every config that comes with the project is accepted", all(crowd.load_config(f) for f in (crowd.ROOT / "configs").glob("*.json")))
     check("settings: broken JSON is refused", refused("{oops", "not valid JSON"))

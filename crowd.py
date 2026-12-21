@@ -53,7 +53,9 @@ VALUES = {k: rule for names, *rule in (
     ("tile imgsz min_people", "a whole number above 0", lambda v: type(v) is int and v > 0),
     ("conf", "a number from 0 to 1", lambda v: number(v, 0, 1)),
     ("anchor a b", "two numbers, [x, y]", lambda v: numbers(v, 2)),
-    ("roi area", "four numbers, [left, top, right, bottom], with right above left and bottom above top", lambda v: numbers(v, 4) and v[0] < v[2] and v[1] < v[3]),
+    ("roi", "four whole numbers, [left, top, right, bottom], 0 or more, with right above left and bottom above top",
+     lambda v: isinstance(v, list) and len(v) == 4 and all(type(n) is int and n >= 0 for n in v) and v[0] < v[2] and v[1] < v[3]),
+    ("area", "four numbers, [left, top, right, bottom], with right above left and bottom above top", lambda v: numbers(v, 4) and v[0] < v[2] and v[1] < v[3]),
     ("polygon", "at least three corners, [[x, y], ...], that enclose some ground", lambda v: points(v) and len(v) > 2 and cv2.contourArea(np.array(v, np.float32)) > 0),
     ("image_points floor_points", "a list of points, [[x, y], ...]", points),
     ("H", "three rows of three numbers", lambda v: isinstance(v, list) and len(v) == 3 and all(numbers(r, 3) for r in v)),
@@ -161,6 +163,8 @@ def detect(cfg, fps):
     nums, dets, dens_t, dens, shape = [], [], [], [], None
     for k, (n, im) in enumerate(frames(cfg)):
         shape = im.shape[:2]
+        if y0 >= shape[0] or x0 >= shape[1]:
+            raise SystemExit(f"'roi' lies outside the picture, which is {shape[1]} x {shape[0]} pixels")
         b = model(im[y0:y1, x0:x1])
         dets.append(b + [x0, y0, x0, y0, 0])
         nums.append(n)

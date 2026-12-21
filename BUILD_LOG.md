@@ -112,6 +112,8 @@ Checking enlarged frames caught two misses. The size rule was too small close to
 
 With a graphics card, the button and the opening agree within 3 people. Without one they can be 40 apart, because the page then looks at the video less often and lands on different frames.
 
+Marking the floor had a quiet fault. With the corners dragged into the sky, the map went black and nothing said why. I first added only a message, and the map was still black: every step of the drag counts as a new floor, so a useless one from halfway had already been accepted. Now the page asks for the corners to go on the ground and keeps the last floor that worked.
+
 ## What it taught
 
 - Look at the picture. The mirrored map, the leaping trails and the visible face all passed every number I had.

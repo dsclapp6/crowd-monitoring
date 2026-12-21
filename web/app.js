@@ -1,5 +1,5 @@
 // The page: reads the video frame by frame, draws everyone as a trail of light, and tips the street up into a map.
-import { Floor, Tracker, analyze, homography, invert, locate, tiles } from "./core.js";
+import { Floor, Tracker, analyze, areaOf, homography, invert, locate, tiles } from "./core.js";
 
 const $ = id => document.getElementById(id);
 const FILES = { "ort/webgpu.wasm.gz": 7101248, "ort/cpu.wasm.gz": 3792479, "models/people.onnx": 21397202, "models/density.onnx": 6758943 };
@@ -89,7 +89,8 @@ function thumb(im) {
 
 // ---------- the networks, in their own thread ----------
 
-let worker = null, gpu = false, waiting = null;
+let worker = null, gpu = false, waiting = null, engineFile = "ort/cpu.wasm.gz";
+navigator.gpu?.requestAdapter().then(a => { if (a && !a.info?.isFallbackAdapter) engineFile = "ort/webgpu.wasm.gz"; }, () => {});      // only for the size shown; worker.js decides the same way
 const ask = (message, move = []) => new Promise((ok, no) => { waiting = { ok, no }; worker.postMessage(message, move); });
 
 async function engine(cpuOnly = false) {
@@ -339,7 +340,7 @@ function paint(M, W, H, e) {
   };
   const rect = y => { gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, y, raw.w, y, 0, raw.h, raw.w, y, raw.w, raw.h, 0, raw.h]), gl.DYNAMIC_DRAW); };
   // one quad is enough: the GPU divides by depth per pixel, so the picture bends exactly as the matrix says
-  if (e < .5) { rect(0); draw(quad, view.street, 6, 1 - e * 2); }   // the buildings and sky fade as the floor tips up
+  if (e < .5 || !plot) { rect(0); draw(quad, view.street, 6, plot ? 1 - e * 2 : 1); }   // the buildings and sky fade as the floor tips up
   if (plot && e > 0) { rect(plot.top); draw(quad, M, 6, 1 - .6 * e); }
 }
 
@@ -628,9 +629,14 @@ function setFloor() {
   const H = homography(ground, [[0, 0], [W, 0], [W, D], [0, D]]);
   const turns = ground.map((p, i) => { const q = ground[(i + 1) % 4], r = ground[(i + 2) % 4]; return Math.sign((q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0])); });
   if (!H || turns.some(t => t !== turns[0])) return say("Spread the corners apart to mark the floor.");
-  say("");
+  const long = Math.max(...ground.map((p, i) => Math.hypot(p[0] - ground[(i + 1) % 4][0], p[1] - ground[(i + 1) % 4][1])));
+  if (areaOf(ground) < .02 * long * long) return say("Spread the corners apart to mark the floor.");
+  if (place.line && ground.some(p => place.line[0] * p[1] + place.line[1] <= 0)) return say("Put the corners on the ground.");      // up there a person would have no height: above the horizon
+  const before = floorMap;
   floorMap = new Floor(H, [0, 1].map(k => ground.reduce((s, p) => s + p[k], 0) / 4));
   locateAll(false);
+  say(plot ? "" : "Put the corners on the ground.");
+  if (!plot) { floorMap = before; locateAll(false); }        // no map comes out of this floor: keep the last one that works
 }
 
 // ---------- page ----------
@@ -672,7 +678,7 @@ async function take(file) {
   $("handles").replaceChildren();
   $("setup").hidden = false;
   $("start").max = Math.max(0, src.duration - 2).toFixed(1); $("start").value = 0; $("startText").textContent = "0 s";
-  say(worker ? "Choose where to start." : `Choose where to start. The first run downloads ${Math.round((FILES["ort/webgpu.wasm.gz"] + FILES["models/people.onnx"] + FILES["models/density.onnx"]) / 1e6)} MB.`);
+  say(worker ? "Choose where to start." : `Choose where to start. The first run downloads ${Math.round((FILES[engineFile] + FILES["models/people.onnx"] + FILES["models/density.onnx"]) / 1e6)} MB.`);
   await preview(0);
 }
 async function preview(t) {

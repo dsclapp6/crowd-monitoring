@@ -34,4 +34,4 @@ Eleven real street videos from Wikimedia Commons were run through the page, and 
 | Office district, moving camera | about 34 | 21 |
 | Two packed streets | too many to count | about 84 and 100 |
 
-Tried in Chrome, Firefox and the engine Safari uses, on a Mac. **Not tested:** a real iPhone or Android phone, and Windows.
+Tried in Chrome, Firefox and the engine Safari uses, on a Mac. In one of four recent runs Safari's engine crashed while counting, inside its own WebAssembly compiler; the next runs were fine. **Not tested:** a real iPhone or Android phone, and Windows.
