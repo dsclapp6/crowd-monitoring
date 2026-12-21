@@ -6,7 +6,7 @@ Turns video from one fixed camera into a moving floor plan of a crowd: how many 
 
 Each trail is one person and its color is their walking direction. The glow is crowd density. The marked area turns red when it holds more than one person per square meter. Click the picture for the full clip.
 
-**Try it in your browser:** [crowd.darioushclapp.com](https://crowd.darioushclapp.com).
+**Try it in your browser: [crowd.darioushclapp.com](https://crowd.darioushclapp.com).** A night street in Mexico City tips up into a map of the people on it. Press **Count this street**, or use your own video.
 
 This is real footage of Shibuya Crossing in Tokyo, with faces blurred. IDs are anonymous numbers that mean nothing outside one video: there is no face recognition. Nobody has counted this clip by hand, so its numbers are unchecked, and its meters come from an assumed average height. The biggest limit is that in a packed crowd, people often get a new number after being hidden.
 
