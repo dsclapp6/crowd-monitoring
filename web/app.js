@@ -136,7 +136,6 @@ async function chooseTile(start, seconds, most) {
 async function run(start, seconds) {
   const mine = job = { stop: false };
   halt(); busy = true;
-  clearWarning();
   $("stop").hidden = false; $("live").hidden = $("setup").hidden = true;
   progress(0, "Getting ready");
   try {
@@ -177,24 +176,23 @@ async function run(start, seconds) {
     finish(checks > 1 && moved / checks >= 0.5);
   } catch (e) {
     console.warn(e);
-    warn(e.message === "unreadable" ? "This browser stopped reading the video. Save it as an MP4 and try again."
-      : `That did not work: ${e.message}. Reload, or try a shorter video.`);
-    say("Stopped.");
+    if (mine === job) say(e.message === "unreadable" ? "The browser stopped reading the video. Try an MP4."
+      : "The count broke off. Reload the page and try a shorter video.");
   } finally {
     if (mine === job) { busy = false; $("bar").hidden = $("stop").hidden = true; $("live").hidden = false; $("setup").hidden = true; }
   }
 }
 
 function finish(moving) {
+  if (!raw.count) return say("Counting stopped before the first frame.");
   locateAll(false);
   pace();
   const people = new Set(place.rows.map(r => r[1])).size;
-  if (!people && !result.frames.some(f => f.estimate)) {
-    warn("Nobody found. Film from a still camera, looking down at people at least 40 pixels tall.");
-    return say("Done.");
-  }
-  say(`${(raw.count / raw.fps).toFixed(0)} seconds, ${people} people.`);
-  if (moving) warn("The camera moves here, so trails and the map are unreliable.");
+  $("stage").setAttribute("data-result", "");
+  title.textContent = `${people} ${people === 1 ? "person" : "people"} followed.`;
+  if (!people && !result.frames.some(f => f.estimate)) return say("Film closer, from a camera that stays still.");
+  say(moving ? "Camera movement makes the trails and map unreliable." : "");
+  autoTilt = !still; began = 0;
   play();
 }
 
@@ -258,12 +256,23 @@ function views(W, H) {
   if (R[0][0] * (near1[0] - near0[0]) + R[0][1] * (near1[1] - near0[1]) < 0) R = [[uy, -ux], R[1]];      // and left stays left
   const corners = plot.corners.map(([x, y]) => [R[0][0] * x + R[0][1] * y, R[1][0] * x + R[1][1] * y]);
   const bx = Math.min(...corners.map(c => c[0])), by = Math.min(...corners.map(c => c[1])), bw = Math.max(...corners.map(c => c[0])) - bx, bh = Math.max(...corners.map(c => c[1])) - by;
-  const [top, bottom, side] = narrow ? [.11, .56, .05] : [.12, .3, .2], fw = W * (1 - 2 * side), fh = H * (1 - top - bottom), m = Math.min(fw / bw, fh / bh);
-  const ox = W * side + (fw - bw * m) / 2 - bx * m, oy = H * top + (fh - bh * m) / 2 - by * m;
+  const heading = $("intro"), count = $("count"), panel = $("panel").hidden ? $("tools") : $("panel");
+  const k = W / ink.clientWidth, pad = 18, top = panel.offsetTop + panel.offsetHeight + pad;
+  const right = ink.clientWidth - pad, above = count.offsetTop - pad;
+  let left = heading.offsetLeft + heading.offsetWidth + pad, end = right, bottom = above;
+  const fit = (x, y) => Math.min((x - left) / bw, (y - top) / bh);
+  if (matchMedia("(max-width:760px)").matches) {
+    left = pad;
+  } else if (fit(count.offsetLeft - pad, $("time").offsetTop - pad) > fit(right, above)) {
+    end = count.offsetLeft - pad;
+    bottom = $("time").offsetTop - pad;
+  }
+  const m = fit(end, bottom) * k;
+  const ox = (left + end) * k / 2 - (bx + bw / 2) * m, oy = (top + bottom) * k / 2 - (by + bh / 2) * m;
   let map = mul([[R[0][0] * m, R[0][1] * m, ox], [R[1][0] * m, R[1][1] * m, oy], [0, 0, 1]], H0);
   const c = place.floor.toImage(...mid), z = map[2][0] * c[0] + map[2][1] * c[1] + map[2][2];
   map = map.map(row => row.map(v => v / z));          // same scale of w as the street view near the middle, so the blend is even
-  return { street, map };
+  return { street, map, clip: [left * k, top * k, (end - left) * k, (bottom - top) * k] };
 }
 
 function matrix(W, H) {
@@ -369,6 +378,8 @@ function draw() {
   g.clearRect(0, 0, W, H);
   if (!result || !raw.count) return;
   const n = Math.min(Math.floor(at), raw.count - 1), f = result.frames[n], P = p => p && apply(M, p);
+  g.save();
+  if (e === 1 && view.clip) { g.beginPath(); g.rect(...view.clip); g.clip(); }
   if (e > .02 && plot) grid(g, M, k, e);
   if (area.length && (tool === "area" || tool === "alert")) {
     const pts = area.map(p => apply(M, p));
@@ -391,6 +402,7 @@ function draw() {
     const pts = ground.map(p => apply(M, p));
     if (pts.every(Boolean)) { g.setLineDash([8 * k, 6 * k]); g.strokeStyle = "#f3edf1"; g.lineWidth = 2 * k; g.beginPath(); pts.forEach(p => g.lineTo(...p)); g.closePath(); g.stroke(); g.setLineDash([]); }
   }
+  g.restore();
   place2(M, k);
   numbers(n);
 }
@@ -506,7 +518,7 @@ async function play(auto = false) {
     await video.play();
   } catch {
     if (auto) return loop();                         // a browser that blocks playing on its own still gets the tilt
-    return warn("The video would not play. Press play once more.");
+    return say("Press play to retry playback.");
   }
   playing = true;
   $("play").setAttribute("aria-label", "Pause"); $("playIcon").setAttribute("d", "M4 3h4v14H4zM12 3h4v14h-4z");
@@ -602,8 +614,8 @@ function setFloor() {
   const W = +$("wide").value, D = +$("deep").value;
   if (!(W > 0 && D > 0)) return;
   const H = homography(ground, [[0, 0], [W, 0], [W, D], [0, D]]);
-  if (!H) return warn("Three corners are on one line. Spread them out.");
-  clearWarning();
+  if (!H) return say("Spread the corners apart to mark the floor.");
+  say("");
   floorMap = new Floor(H, [0, 1].map(k => ground.reduce((s, p) => s + p[k], 0) / 4));
   locateAll(false);
 }
@@ -611,8 +623,12 @@ function setFloor() {
 // ---------- page ----------
 
 const say = text => { $("say").textContent = text; }, intro = $("say").textContent;
-const warn = text => { $("warn").textContent = text; $("warn").hidden = false; };
-const clearWarning = () => { $("warn").hidden = true; };
+const title = document.querySelector("h1"), headline = title.textContent;
+function resetResult() {
+  $("stage").removeAttribute("data-result");
+  title.textContent = headline;
+  if (tool) pick(null);
+}
 function progress(share, text) {
   $("bar").hidden = false;
   $("bar").firstElementChild.style.width = `${100 * share}%`;
@@ -623,10 +639,12 @@ const pace = () => { $("seek").max = Math.max(1, raw.count - 1); $("seek").value
 
 async function take(file) {
   if (!file) return;
+  halt(); autoTilt = false; $("now").textContent = 0;
   if (job) job.stop = true;
   job = null; busy = false;
-  clearWarning();
   $("bar").hidden = $("stop").hidden = true;
+  resetResult();
+  $("setup").hidden = true;
   say("Opening the video.");
   if (src?.own) URL.revokeObjectURL(src.url);
   const url = URL.createObjectURL(file);
@@ -634,8 +652,7 @@ async function take(file) {
     src = { ...await open(url, file.name), own: true };
   } catch {
     URL.revokeObjectURL(url);
-    warn("This browser cannot read that file. Try an MP4.");
-    return sample();
+    return sample("This browser can't read that file. Try an MP4.");
   }
   raw = { w: Math.round(src.w * Math.min(1, 1920 / Math.max(src.w, src.h))), h: Math.round(src.h * Math.min(1, 1920 / Math.max(src.w, src.h))), fps: 1, count: 0, found: [], boxes: [], dense: new Map() };
   result = place = plot = floorMap = null; at = 0; view = null;
@@ -658,12 +675,12 @@ async function preview(t) {
 }
 
 const SAMPLE = "sample/madero.mp4";
-async function sample() {
+async function sample(message = intro) {
   halt();
   const [info, bytes, poster] = await Promise.all([fetch("sample/sample.json").then(r => r.json()), fetch("sample/boxes.bin").then(r => r.arrayBuffer()),
     new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = "sample/poster.jpg"; })]);
   if (src?.own && !$("setup").hidden) return;        // the visitor was faster
-  say(intro);
+  say(message);
   src = { url: SAMPLE, w: info.w, h: info.h, start: 0, duration: info.seconds };
   const v = new Uint16Array(bytes);
   let o = 0;
@@ -693,12 +710,12 @@ $("start").oninput = e => { $("startText").textContent = `${(+e.target.value).to
 $("setup").onsubmit = async e => { e.preventDefault(); if (!busy) { await run(+$("start").value, +$("length").value); pace(); } };
 $("live").onclick = async () => {
   if (busy) return;
-  clearWarning();
+  resetResult();
   say("Loading the street.");
   try {
     const url = URL.createObjectURL(await (await fetch(SAMPLE)).blob());
     src = await open(url, "street");
-  } catch { return warn("The sample could not be loaded."); }
+  } catch { return say("The street didn't load. Reload the page to try again."); }
   await run(0, 10); pace();
 };
 $("stop").onclick = () => { if (job) job.stop = true; say("Stopping."); };
@@ -716,6 +733,6 @@ ink.onpointerdown = e => { drag = { x: e.clientX, from: tilt }; autoTilt = false
 ink.onpointermove = e => { if (drag && ink.hasPointerCapture(e.pointerId)) { tilt = Math.min(1, Math.max(0, drag.from + (e.clientX - drag.x) / (ink.clientWidth * .5))); $("tilt").value = tilt; draw(); } };
 ink.onpointerup = ink.onpointercancel = () => { drag = null; };
 
-new ResizeObserver(() => { view = null; draw(); }).observe($("stage"));
-document.fonts.ready.then(draw);
+const resize = new ResizeObserver(() => { view = null; draw(); });
+for (const id of ["stage", "intro", "count", "tools", "panel", "time"]) resize.observe($(id));
 sample().catch(() => say("Choose a video to start."));

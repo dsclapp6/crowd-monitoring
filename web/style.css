@@ -8,7 +8,7 @@ body{margin:0;color:var(--ink);font:400 18px/1.45 Figtree,system-ui,sans-serif}
 a{color:inherit;text-decoration-color:var(--pink);text-underline-offset:4px}
 :focus-visible{outline:3px solid var(--pink);outline-offset:3px}
 
-#stage{position:relative;height:100svh;min-height:600px;overflow:hidden;background:var(--night)}
+#stage{position:relative;overflow:hidden;background:var(--night)}
 #gl,#ink{position:absolute;inset:0;width:100%;height:100%;display:block}
 #ink{touch-action:pan-y;cursor:ew-resize}
 #video{position:absolute;width:2px;height:2px;opacity:0;pointer-events:none}
@@ -18,10 +18,13 @@ a{color:inherit;text-decoration-color:var(--pink);text-underline-offset:4px}
 #bar{position:absolute;inset:0 0 auto 0;height:4px;z-index:4;background:var(--line)}
 #bar i{display:block;height:100%;width:0;background:var(--pink);transition:width .2s}
 
-#ui{position:absolute;inset:0;z-index:3;pointer-events:none;display:grid;gap:20px 40px;padding:28px clamp(18px,3.4vw,52px) 22px;
+#ui{position:relative;min-height:max(600px,100svh);z-index:3;pointer-events:none;display:grid;gap:20px 40px;padding:28px clamp(18px,3.4vw,52px) 22px;
   grid-template:"tools tools" auto "panel panel" auto "free free" 1fr "intro count" auto "time time" auto/minmax(0,1fr) auto}
 #ui>*{pointer-events:auto}
-#ui>#free{pointer-events:none}
+#stage:not([data-result]) :is(#tools,#play,#seek){display:none}
+#stage[data-result] h1{font-size:clamp(34px,4vw,60px);line-height:1}
+#stage:has(#setup:not([hidden])) :is(#count,#time){visibility:hidden}
+#say:empty{margin:0}
 
 button,.button,select,input[type=number]{font:inherit;font-weight:600;color:var(--ink);background:transparent;border:0;border-radius:0;min-height:48px;padding:10px 4px}
 button,.button,select{cursor:pointer}
@@ -48,11 +51,10 @@ input[type=number]{width:96px}
 #panel .read input{font-family:Figtree;font-size:18px;margin-left:8px;vertical-align:middle}
 #alerts button{min-height:40px;padding:4px 0;color:var(--pink);text-decoration:underline}
 
-#intro{grid-area:intro;align-self:end;max-width:640px}
+#intro{grid-area:intro;align-self:end;justify-self:start;max-width:min(100%,640px)}
 h1{font:800 clamp(64px,9vw,148px)/.86 Shoulders,sans-serif;letter-spacing:-.005em;text-transform:uppercase;margin:0 0 18px}
 #say{margin:0 0 22px;font-size:clamp(18px,1.5vw,21px);max-width:34ch}
 #acts{display:flex;flex-wrap:wrap;gap:12px 26px;align-items:center}
-#warn{margin:0 0 20px;padding:10px 0 0;border-top:1px solid var(--pink);max-width:46ch;font-weight:600}
 #setup{display:flex;flex-wrap:wrap;gap:14px 22px;align-items:end;margin:0 0 22px}
 #setup label{display:grid;gap:4px;color:var(--soft)}
 #setup label:first-child{flex:1 1 240px;grid-template-columns:auto 1fr}
@@ -63,7 +65,7 @@ h1{font:800 clamp(64px,9vw,148px)/.86 Shoulders,sans-serif;letter-spacing:-.005e
 #now{font:700 clamp(120px,17vw,260px)/.8 Shoulders,sans-serif;font-variant-numeric:tabular-nums;color:var(--pink)}
 #count span{color:var(--soft);font-size:18px;margin-top:10px}
 
-#time{grid-area:time;display:flex;align-items:center;gap:18px}
+#time{grid-area:time;display:flex;justify-content:flex-end;align-items:center;gap:18px}
 #play{width:48px;height:48px;padding:0;display:grid;place-items:center;flex:none}
 #play svg{width:18px;fill:currentColor}
 input[type=range]{appearance:none;-webkit-appearance:none;background:none;margin:0;height:44px;cursor:pointer}
@@ -87,7 +89,9 @@ footer{display:flex;flex-wrap:wrap;gap:8px 34px;padding:34px clamp(18px,3.4vw,52
 footer a{padding:6px 0}
 
 @media (max-width:760px){
-  #ui{gap:14px;padding:18px 18px 14px;grid-template:"tools" auto "panel" auto "free" 1fr "count" auto "intro" auto "time" auto/minmax(0,1fr)}
+  #ui{gap:14px;padding:18px 18px 14px;grid-template:"tools" auto "panel" auto "free" minmax(160px,1fr) "count" auto "intro" auto "time" auto/minmax(0,1fr)}
+  #acts{column-gap:14px}
+  .main{padding-inline:16px}
   #tools{justify-self:start;gap:4px 22px}
   #panel{justify-self:stretch;max-width:none}
   #count{justify-self:start;text-align:left;grid-template-columns:auto 1fr;align-items:end;gap:0 14px}
