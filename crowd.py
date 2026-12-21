@@ -28,11 +28,45 @@ SETTINGS = {"config": (["video"], "name fps start end roi tile imgsz conf model 
             "lines": (["name", "a", "b"], []),
             "zones": (["name", "polygon"], "max_people max_density hold restricted loiter_seconds loiter_radius flow run_speed min_people".split())}
 HELPERS = {"hold": ["max_people", "max_density"], "loiter_radius": ["loiter_seconds"], "min_people": ["run_speed"]}     # do nothing alone
+
+
+def number(v, low=-math.inf, high=math.inf):
+    return type(v) in (int, float) and math.isfinite(v) and low <= v <= high
+
+
+def numbers(v, n):
+    return isinstance(v, list) and len(v) == n and all(map(number, v))
+
+
+def points(v):
+    return isinstance(v, list) and all(numbers(p, 2) for p in v)
+
+
+# what each setting may hold: names -> (in words, test)
+VALUES = {k: rule for names, *rule in (
+    ("video name model", "text in quotes", lambda v: isinstance(v, str) and v != ""),
+    ("blur restricted", "true or false, without quotes", lambda v: isinstance(v, bool)),
+    ("density", '"auto", "on" or "off"', lambda v: v in ("auto", "on", "off")),
+    ("fps loiter_seconds loiter_radius run_speed", "a number above 0", lambda v: number(v, 0) and v > 0),
+    ("max_people max_density hold", "a number, 0 or more", lambda v: number(v, 0)),
+    ("start end", "a whole number, 0 or more", lambda v: number(v, 0) and v == int(v)),
+    ("tile imgsz min_people", "a whole number above 0", lambda v: type(v) is int and v > 0),
+    ("conf", "a number from 0 to 1", lambda v: number(v, 0, 1)),
+    ("anchor a b", "two numbers, [x, y]", lambda v: numbers(v, 2)),
+    ("roi area", "four numbers, [left, top, right, bottom], with right above left and bottom above top", lambda v: numbers(v, 4) and v[0] < v[2] and v[1] < v[3]),
+    ("polygon", "at least three corners, [[x, y], ...], that enclose some ground", lambda v: points(v) and len(v) > 2 and cv2.contourArea(np.array(v, np.float32)) > 0),
+    ("image_points floor_points", "a list of points, [[x, y], ...]", points),
+    ("H", "three rows of three numbers", lambda v: isinstance(v, list) and len(v) == 3 and all(numbers(r, 3) for r in v)),
+    ("flow", '"auto" or a direction, [x, y]', lambda v: v == "auto" or numbers(v, 2) and any(v)),
+    ("lines zones", "a list in square brackets", lambda v: isinstance(v, list)),
+    ("floor", "settings in curly brackets", lambda v: isinstance(v, dict))) for k in names.split()}
 KINDS = "overcrowding", "restricted", "loitering", "against_flow", "dispersal"
 
 
 def check_settings(part, where, section):
-    """Refuse a missing or unknown setting: a misspelled limit would otherwise mean an alert that never fires."""
+    """Refuse a missing or unknown setting, or one of the wrong kind: it would otherwise mean an alert that never fires, or no blur."""
+    if not isinstance(part, dict):
+        raise SystemExit(f"{where}: should be settings in curly brackets")
     must, may = SETTINGS[section]
     for k in must:
         if k not in part:
@@ -41,6 +75,9 @@ def check_settings(part, where, section):
         if k not in must + may:
             close = difflib.get_close_matches(k, must + may, 1)
             raise SystemExit(f"{where}: unknown setting '{k}'" + (f", did you mean '{close[0]}'?" if close else f". Known: {', '.join(must + may)}"))
+        what, fits = VALUES[k]
+        if not fits(part[k]):
+            raise SystemExit(f"{where}: '{k}' should be {what}, not {json.dumps(part[k])[:60]}")
         if section == "zones" and k in HELPERS and not any(h in part for h in HELPERS[k]):
             raise SystemExit(f"{where}: '{k}' does nothing without {' or '.join(map(repr, HELPERS[k]))}")
 
@@ -52,16 +89,12 @@ def load_config(path):
         raise SystemExit(f"cannot read {path}: no such config file?")
     except ValueError as e:
         raise SystemExit(f"{path} is not valid JSON: {e}")
-    if not isinstance(given, dict):
-        raise SystemExit(f"{path}: a config is a list of settings in curly brackets")
     check_settings(given, path, "config")
     cfg = {"name": Path(path).stem, "anchor": [0.5, 1.0], "model": "models/dfine-medium", "imgsz": 1280, "conf": 0.25,
            "density": "auto", "blur": True, "zones": [], "lines": [], **given}
-    if cfg["density"] not in ("auto", "on", "off"):
-        raise SystemExit(f"{path}: 'density' is \"auto\", \"on\" or \"off\"")
     for kind in ("zones", "lines"):
         for n, z in enumerate(cfg[kind], 1):
-            check_settings(z, f"{path}: {z.get('name', f'number {n}')} in {kind}", kind)
+            check_settings(z, f"{path}: {isinstance(z, dict) and z.get('name') or f'number {n}'} in {kind}", kind)
         names = [z["name"] for z in cfg[kind]]
         if len(names) != len(set(names)):
             raise SystemExit(f"{path}: two {kind} share a name")

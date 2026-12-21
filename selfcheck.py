@@ -183,6 +183,22 @@ with tempfile.TemporaryDirectory() as tmp:
     check("settings: a helper without its alert is refused", refused({"zones": [{**zone, "hold": 3}]}, "does nothing without"))
     check("settings: an area without a name is refused", refused({"zones": [{"polygon": BOX}]}, "missing 'name'"))
     check("settings: three floor points are refused", refused({"floor": {"image_points": img[:3], "floor_points": flo[:3], "area": AREA}}, "at least 4"))
+    check("settings: blur written as text is refused", refused({"blur": "false"}, "'blur'", "true or false") and refused({"blur": 0}, "'blur'"))
+    check("settings: a negative limit is refused", refused({"zones": [{**zone, "max_people": -1}]}, "'max_people'", "0 or more"))
+    check("settings: an area with two corners is refused", refused({"zones": [{**zone, "polygon": BOX[:2]}]}, "'polygon'", "three corners"))
+    wrong = {"config": {"video": 5, "name": "", "fps": "25", "start": -1, "end": 1.5, "roi": [9, 0, 1, 5], "tile": 640.5, "imgsz": 0, "conf": 2, "model": None, "anchor": [0.5],
+                        "density": "yes", "blur": "true", "floor": [], "lines": {}, "zones": "all"},
+             "floor": {"area": [0, 0, 5], "image_points": [[1, 2], [3]], "floor_points": 4, "H": [[1, 0, 0], [0, 1, 0]]},
+             "lines": {"name": 1, "a": "0,0", "b": [1, True]},
+             "zones": {"name": None, "polygon": [[0, 0], [1, 1], [2, 2]], "max_people": True, "max_density": float("nan"), "hold": "3", "restricted": 1, "loiter_seconds": 0,
+                       "loiter_radius": -1, "flow": [0, 0], "run_speed": "fast", "min_people": 0}}
+    check("settings: each one has a wrong value to try", all(set(wrong[s]) == {*must, *may} for s, (must, may) in crowd.SETTINGS.items()))
+    good = {"floor": {"area": AREA, "H": np.eye(3).tolist()}, "lines": {"name": "L", "a": [0, 0], "b": [1, 1]}, "zones": zone}
+    slipped = [k for s, bad in wrong.items() for k, v in bad.items()
+               if not refused({k: v} if s == "config" else {s: {**good[s], k: v}} if s == "floor" else {s: [{**good[s], k: v}]}, f"'{k}' should be")]
+    check(f"settings: every one is refused with the wrong kind of value {slipped or ''}", not slipped)
+    check("settings: a list where an area belongs is refused", refused({"zones": [[0, 0]]}, "curly brackets") and refused("[]", "curly brackets"))
+    check("settings: every config that comes with the project is accepted", all(crowd.load_config(f) for f in (crowd.ROOT / "configs").glob("*.json")))
     check("settings: broken JSON is refused", refused("{oops", "not valid JSON"))
 
     cfg = {"name": "t", "video": "x", "model": "m", "imgsz": 640}
