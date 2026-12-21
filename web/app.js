@@ -418,16 +418,17 @@ function light(g, n, P, k, e) {
     const path = (trails.get(r[1]) ?? []).filter(p => p[0] <= n && p[0] > n - back && p.at), q = later.get(r[1]);
     const u = now - n, head = r.at && q?.at ? [r.at[0] + (q.at[0] - r.at[0]) * u, r.at[1] + (q.at[1] - r.at[1]) * u] : r.at;
     const far = p => plot && p && p[1] < plot.top;
-    const pts = [...path.map(p => [P(p.at), p[0], far(p.at)]), [P(head), now, far(head)]];
+    const spot = p => far(p) ? apply(view.street, p) : P(p), fade = Math.max(0, 1 - 2 * e);      // past the mapped floor, people stay with the buildings and fade with them
+    const pts = [...path.map(p => [spot(p.at), p[0], far(p.at)]), [spot(head), now, far(head)]];
     for (let i = 1; i < pts.length; i++) {
       const [a, ta] = pts[i - 1], [b] = pts[i];
       if (!a || !b || Math.hypot(b[0] - a[0], b[1] - a[1]) > 60 * k) continue;      // a leap means the person was lost there
-      const age = Math.min(1, (now - ta) / back), off = plot && pts[i][2] ? 1 - e : 1;
+      const age = Math.min(1, (now - ta) / back), off = pts[i - 1][2] || pts[i][2] ? fade : 1;
       g.strokeStyle = `rgba(${PINK},${(0.9 * (1 - age) ** 1.4 * off).toFixed(3)})`; g.lineWidth = 2.4 * k;
       g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke();
     }
-    const h = P(head);
-    if (h && !(far(head) && e > .5)) { g.fillStyle = "#ffd6ec"; g.beginPath(); g.arc(...h, 3.2 * k, 0, 7); g.fill(); }
+    const h = spot(head);
+    if (h) { g.fillStyle = `rgba(255,214,236,${far(head) ? fade : 1})`; g.beginPath(); g.arc(...h, 3.2 * k, 0, 7); g.fill(); }
   }
   g.globalCompositeOperation = "source-over";
 }
