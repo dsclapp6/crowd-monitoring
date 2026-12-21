@@ -7,7 +7,7 @@ Third-party parts of this site
   figtree.woff2            Figtree, The Figtree Project Authors, SIL Open Font License 1.1. Latin letters only.
   sample/                  Cruce peatonal de Eje Central Lazaro Cardenas y Avenida Madero, Ciudad de Mexico, by ProtoplasmaKid, CC BY-SA 4.0
                            https://commons.wikimedia.org/wiki/File:Cruce_peatonal_de_Eje_Central_L%C3%A1zaro_C%C3%A1rdenas_y_Avenida_Madero,_Ciudad_de_M%C3%A9xico.webm
-                           Shortened, made smaller, heads blurred. These edited files carry the same license:
+                           Shortened, made smaller, heads blurred except far ones a few pixels tall. These edited files carry the same license:
                            https://creativecommons.org/licenses/by-sa/4.0/
 
 Everything else here: MIT, Copyright (c) 2026 Darioush Clapp

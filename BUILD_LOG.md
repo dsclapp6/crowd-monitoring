@@ -106,6 +106,12 @@ The first map was a long thin spike. The floor is guessed from how tall people l
 
 The big number jumped between a count and an estimate. The page reads the density map once a second, about every 9 frames of this clip, but the sample saved one every 8, so most seconds found nothing. The sample now saves one exactly where the page looks.
 
+The blur then turned out to hide the crowd as well as the faces. Pressing the button on the sample counted about 24 people, while the opening said 230 to 295, because the opening had been worked out from the original film before blurring. Now both read the published clip. Each blur is scaled to its head, and heads under 8 pixels tall are left alone, since enlarged they are only a smear. The estimate on the clip averages 169, against 253 on the unblurred film, so hiding faces still costs about a third of it.
+
+Checking enlarged frames caught two misses. The size rule was too small close to the camera, so one person's mask and chin showed. In one frame a box jumped and the blur slid off a head. Heads near the camera now get a larger blur, and also the blur from the frames just before and after.
+
+With a graphics card, the button and the opening agree within 3 people. Without one they can be 40 apart, because the page then looks at the video less often and lands on different frames.
+
 ## What it taught
 
 - Look at the picture. The mirrored map, the leaping trails and the visible face all passed every number I had.
