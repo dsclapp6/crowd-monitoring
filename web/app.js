@@ -120,11 +120,11 @@ const look = async (canvas, n, tile, withDensity) => {
 
 /** Tile size that shows people large enough: measured on three frames, with the whole picture and with halves. */
 async function chooseTile(start, seconds, most) {
-  const { w, h } = raw, side = Math.max(w, h), tall = [];
+  const { w, h } = raw, side = Math.max(w, h), tall = [], mine = job;
   for (const share of [0, 0.5, 0.95]) {
     const im = await grab(start + share * seconds);
     for (const tile of [side, Math.round(side / 2)]) tall.push(...(await look(im, 0, tile, false)).boxes.filter(b => b[4] > 0.5).map(b => b[3] - b[1]));
-    if (job.stop) break;
+    if (mine !== job || mine.stop) break;
   }
   if (!tall.length) return side;
   tall.sort((a, b) => a - b);
@@ -140,6 +140,7 @@ async function run(start, seconds) {
   progress(0, "Getting ready");
   try {
     await engine();
+    if (mine !== job) return;                        // another video was opened meanwhile: leave its data alone
     const speed = gpu ? FAST : SLOW, s = Math.min(1, 1920 / Math.max(src.w, src.h));
     const count = Math.max(1, Math.floor(Math.min(seconds, src.duration - start) * speed.fps));
     src.start = start;
@@ -147,13 +148,16 @@ async function run(start, seconds) {
     floorMap = null; result = null;
     defaults();
     progress(0, "Looking for people");
-    const tile = await chooseTile(start, seconds, speed.tiles), tracker = new Tracker(raw.fps, SURE), began = performance.now();
+    const tile = await chooseTile(start, seconds, speed.tiles);
+    if (mine !== job) return;
+    const tracker = new Tracker(raw.fps, SURE), began = performance.now();
     let next = grab(start), before = null, moved = 0, checks = 0;
     for (let n = 0; n < count && !mine.stop; n++) {
       const im = await next, every = Math.round(raw.fps);
       next = n + 1 < count ? grab(start + (n + 1) / raw.fps) : null;
       next?.catch(() => {});                         // reported when its turn comes
       const { boxes, dens } = await look(im, n, tile, n % every === 0);
+      if (mine !== job) return;
       if (n % every === 0) {
         const now = thumb(im);
         if (before) { checks++; moved += shift(before, now) > 0.015; }
@@ -244,7 +248,8 @@ function size(canvas) {
 }
 
 function views(W, H) {
-  const narrow = W / H < 0.9, s = Math.max(W / raw.w, Math.min(H / raw.h, 1.75 * W / raw.w));
+  const narrow = W / H < 0.9, s = raw.h > raw.w && !narrow ? H / raw.h      // an upright video on a wide screen shows whole, not just its middle
+    : Math.max(W / raw.w, Math.min(H / raw.h, 1.75 * W / raw.w));
   const street = [[s, 0, (W - raw.w * s) / 2], [0, s, (H - raw.h * s) * (narrow ? $("stage").hasAttribute("data-result") ? .42 : .34 : .5)], [0, 0, 1]];
   if (!plot) return { street, map: street };
   // turn the floor so the far side is up and left stays left, then fit the map into the free part of the screen
@@ -512,14 +517,18 @@ async function show(n) {
 async function play(auto = false) {
   if (playing && !auto) return show(at);
   if (!raw?.count || busy) return;
-  const from = at >= raw.count - 1.5 ? 0 : at;
+  const from = at >= raw.count - 1.5 ? 0 : at, mine = src, link = video.src, gone = () => src !== mine || video.src !== link || busy;   // another video came in meanwhile
   try {
     asked++;
     await settle;
+    if (gone()) return;
     video.currentTime = src.start + from / raw.fps;
     await once(video, "seeked").catch(() => {});
+    if (gone()) return;
     await video.play();
+    if (gone()) return;
   } catch {
+    if (gone()) return;
     if (auto) return loop();                         // a browser that blocks playing on its own still gets the tilt
     return say("Press play to retry playback.");
   }
@@ -617,7 +626,8 @@ function setFloor() {
   const W = +$("wide").value, D = +$("deep").value;
   if (!(W > 0 && D > 0)) return;
   const H = homography(ground, [[0, 0], [W, 0], [W, D], [0, D]]);
-  if (!H) return say("Spread the corners apart to mark the floor.");
+  const turns = ground.map((p, i) => { const q = ground[(i + 1) % 4], r = ground[(i + 2) % 4]; return Math.sign((q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0])); });
+  if (!H || turns.some(t => t !== turns[0])) return say("Spread the corners apart to mark the floor.");
   say("");
   floorMap = new Floor(H, [0, 1].map(k => ground.reduce((s, p) => s + p[k], 0) / 4));
   locateAll(false);
@@ -645,7 +655,7 @@ async function take(file) {
   halt(); autoTilt = false; $("now").textContent = 0;
   if (job) job.stop = true;
   job = null; busy = false;
-  $("bar").hidden = $("stop").hidden = true;
+  $("bar").hidden = $("stop").hidden = true; $("live").hidden = false;
   resetResult();
   $("setup").hidden = true;
   say("Opening the video.");
@@ -678,6 +688,9 @@ async function preview(t) {
 }
 
 const SAMPLE = "sample/madero.mp4";
+let clip = null;
+/** The sample clip, fetched whole: Safari only plays from a server that can send parts of a file, and the live one sends all of it. */
+const street = () => clip ??= fetch(SAMPLE).then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(b => URL.createObjectURL(b)).catch(e => { clip = null; throw e; });
 async function sample(message = intro) {
   halt();
   const [info, bytes, poster] = await Promise.all([fetch("sample/sample.json").then(r => r.json()), fetch("sample/boxes.bin").then(r => r.arrayBuffer()),
@@ -699,11 +712,13 @@ async function sample(message = intro) {
   if (still) { tilt = 1; $("tilt").value = 1; }
   locateAll(false); pace(); handles();
   if (still) return;
+  const mine = src, before = video.src, url = await street().catch(() => null);
+  if (!url || src !== mine || video.src !== before || busy) return;      // no clip, or the visitor was faster
   video.muted = true;
-  video.src = SAMPLE;
+  video.src = url;
   video.preload = "auto";
   await once(video, "canplay", 30000).catch(() => {});
-  if (src.url === SAMPLE && !busy) { playing = false; play(true); }
+  if (src === mine && video.src === url && !busy) { playing = false; play(true); }
 }
 
 $("pick").onchange = e => { take(e.target.files[0]); e.target.value = ""; };
@@ -716,8 +731,7 @@ $("live").onclick = async () => {
   resetResult();
   say("Loading the street.");
   try {
-    const url = URL.createObjectURL(await (await fetch(SAMPLE)).blob());
-    src = await open(url, "street");
+    src = await open(await street(), "street");
   } catch { return say("The street didn't load. Reload the page to try again."); }
   await run(0, 10); pace();
 };
