@@ -471,7 +471,7 @@ function numbers(n) {
   write("in", crossed("in")); write("out", crossed("out"));
   const held = Math.max(f.inArea, f.areaEstimate ?? 0);
   write("inside", !result.ground ? "?" : f.areaEstimate === null ? f.inArea : about(held));
-  write("areaNote", result.ground ? `${(held / (result.m2 || 1)).toFixed(1)} per square meter in ${Math.round(result.m2)} m²` : "Drag the corners down onto the floor.");
+  write("areaNote", result.ground ? `${(held / (result.m2 || 1)).toFixed(1)} per square meter in ${Math.round(result.m2)}\u00a0m²` : "Drag the corners down onto the floor.");
   $("seek").value = at;
   const key = tool === "alert" ? result.alerts.map(a => a.n).join() : "";
   if ($("alerts").dataset.key !== key) {

@@ -96,7 +96,7 @@ footer a{padding:6px 0}
   #acts{column-gap:14px}
   .main{padding-inline:16px}
   #tools{justify-self:start;gap:4px 22px}
-  #panel{max-width:none}
+  #panel{max-width:none;font-size:16px}
   #count{justify-self:start;align-self:start;text-align:left}
   #count span{margin-top:6px}
   #now{font-size:clamp(84px,24vw,120px)}
