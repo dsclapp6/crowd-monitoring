@@ -92,14 +92,15 @@ footer{display:flex;flex-wrap:wrap;gap:8px 34px;padding:34px clamp(18px,3.4vw,52
 footer a{padding:6px 0}
 
 @media (max-width:760px){
-  #ui{gap:14px;padding:18px 18px 14px;grid-template:"tools" auto "panel" auto "free" minmax(160px,1fr) "count" auto "intro" auto "time" auto/minmax(0,1fr)}
+  #ui{gap:14px;padding:18px 18px 14px;grid-template:"tools tools" auto "count panel" auto "free free" minmax(160px,1fr) "intro intro" auto "time time" auto/auto minmax(0,1fr)}
   #acts{column-gap:14px}
   .main{padding-inline:16px}
   #tools{justify-self:start;gap:4px 22px}
-  #panel{justify-self:stretch;max-width:none}
-  #count{justify-self:start;text-align:left;grid-template-columns:auto 1fr;align-items:end;gap:0 14px}
-  #count span{margin:0 0 8px}
+  #panel{max-width:none}
+  #count{justify-self:start;align-self:start;text-align:left}
+  #count span{margin-top:6px}
   #now{font-size:clamp(84px,24vw,120px)}
+  #stage[data-result] #now{font-size:clamp(64px,19vw,96px)}
   h1{font-size:clamp(54px,16vw,80px);margin-bottom:12px}
   #say{margin-bottom:16px}
   #time{flex-wrap:wrap;gap:4px 12px}

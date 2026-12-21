@@ -188,7 +188,7 @@ function finish(moving) {
   locateAll(false);
   pace();
   const people = new Set(place.rows.map(r => r[1])).size;
-  $("stage").setAttribute("data-result", "");
+  $("stage").setAttribute("data-result", ""); view = null;       // the tools are showing now
   title.textContent = `${people} ${people === 1 ? "person" : "people"} followed.`;
   if (!people && !result.frames.some(f => f.estimate)) return say("Film closer, from a camera that stays still.");
   say(moving ? "Camera movement makes the trails and map unreliable." : "");
@@ -244,8 +244,8 @@ function size(canvas) {
 }
 
 function views(W, H) {
-  const narrow = W / H < 0.9, s = Math.max(W / raw.w, Math.min(H / raw.h, 1.9 * W / raw.w));
-  const street = [[s, 0, (W - raw.w * s) / 2], [0, s, (H - raw.h * s) * (narrow ? .42 : .5)], [0, 0, 1]];
+  const narrow = W / H < 0.9, s = Math.max(W / raw.w, Math.min(H / raw.h, 1.75 * W / raw.w));
+  const street = [[s, 0, (W - raw.w * s) / 2], [0, s, (H - raw.h * s) * (narrow ? $("stage").hasAttribute("data-result") ? .42 : .34 : .5)], [0, 0, 1]];
   if (!plot) return { street, map: street };
   // turn the floor so the far side is up and left stays left, then fit the map into the free part of the screen
   const H0 = place.floor.H, [far0, far1, near1, near0] = plot.corners;
@@ -257,12 +257,14 @@ function views(W, H) {
   const corners = plot.corners.map(([x, y]) => [R[0][0] * x + R[0][1] * y, R[1][0] * x + R[1][1] * y]);
   const bx = Math.min(...corners.map(c => c[0])), by = Math.min(...corners.map(c => c[1])), bw = Math.max(...corners.map(c => c[0])) - bx, bh = Math.max(...corners.map(c => c[1])) - by;
   const heading = $("intro"), count = $("count"), panel = $("panel").hidden ? $("tools") : $("panel");
-  const k = W / ink.clientWidth, pad = 18, top = panel.offsetTop + panel.offsetHeight + pad;
+  const k = W / ink.clientWidth, pad = 18;
   const right = ink.clientWidth - pad, above = count.offsetTop - pad;
-  let left = heading.offsetLeft + heading.offsetWidth + pad, end = right, bottom = above;
+  let left = heading.offsetLeft + heading.offsetWidth + pad, end = right, bottom = above, top = panel.offsetTop + panel.offsetHeight + pad;
   const fit = (x, y) => Math.min((x - left) / bw, (y - top) / bh);
-  if (matchMedia("(max-width:760px)").matches) {
+  if (matchMedia("(max-width:760px)").matches) {     // the count sits above the picture, the words below it
     left = pad;
+    top = Math.max(top, count.offsetTop + count.offsetHeight + pad);
+    bottom = heading.offsetTop - pad;
   } else if (fit(count.offsetLeft - pad, $("time").offsetTop - pad) > fit(right, above)) {
     end = count.offsetLeft - pad;
     bottom = $("time").offsetTop - pad;
