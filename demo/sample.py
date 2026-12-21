@@ -48,6 +48,7 @@ for k, (n, im) in enumerate(frames(cfg)):
     if k % step:
         continue
     im = cv2.resize(im, (1920, round(1920 * im.shape[0] / im.shape[1])), interpolation=cv2.INTER_AREA) if im.shape[1] > 1920 else im      # the page also looks at 1920 at most
+    h, w = im.shape[:2]
     b = look(im)
     sizes.append(len(b))
     boxes.append(np.round(b * [10, 10, 10, 10, 1000]).clip(0, 65535).astype("<u2"))
@@ -55,7 +56,6 @@ for k, (n, im) in enumerate(frames(cfg)):
         d = count(im)
         dense.append([len(sizes) - 1, *d.shape, 16, np.round(d.ravel() * 1000).astype(int).tolist()])
 np.concatenate(boxes).tofile(out / "boxes.bin")
-h, w = im.shape[:2]
 (out / "sample.json").write_text(json.dumps({"fps": fps / step, "w": w, "h": h, "seconds": (k + 1) / fps, "posterFrame": POSTER // step,
                                              "sizes": sizes, "dense": dense}, separators=(",", ":")))
 print(len(sizes), "frames", sum(sizes), "boxes")
