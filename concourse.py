@@ -36,11 +36,3 @@ def concourse(seed=0, people=30, seconds=90, step=0.2, styles=10):
                 truth.append(who)
             t += step
     return np.array(rows), looks, np.array(truth)
-
-
-def agreement(truth, got):
-    """IDF1 when every sighting is found: the share of sightings under the right number, with one number per person."""
-    from scipy.optimize import linear_sum_assignment
-    n = np.zeros((truth.max() + 1, got.max() + 1))
-    np.add.at(n, (truth, got), 1)
-    return n[linear_sum_assignment(-n)].sum() / len(truth)

@@ -12,9 +12,9 @@ import numpy as np
 import crowd
 import evaluate
 from analytics import Analyzer, Floor, stitch
-from concourse import agreement, concourse
+from concourse import concourse
 from detector import Detector, tiles
-from join import join
+from join import agreement, handovers, join
 from render import blur_heads, find_faces
 from tracker import Tracker
 
@@ -379,6 +379,11 @@ for seed in range(3):
     halls.append([agreement(truth, join(r[:, 0].astype(int), r[:, 1].astype(int), r[:, 2], r[:, 3:5], r[:, 5], known)) for known in (look, {})])
 check("cameras: a busy made-up hall keeps over 92% of sightings under the right number", min(a for a, _ in halls) > 0.92)
 check("cameras: clothing helps on average", np.mean([a - b for a, b in halls]) > 0.01)
+cam, when, who = np.array([1, 1, 2, 2, 1, 3]), np.array([0., 1, 1.2, 2, 9, 9.5]), np.zeros(6, int)
+check("handovers: all kept when the number never changes", handovers(cam, when, who, np.ones(6, int)) == (3, 3))
+check("handovers: a new number in one camera costs the way in and the way out", handovers(cam, when, who, np.array([1, 1, 2, 2, 1, 1])) == (1, 3))
+check("handovers: coming back to the same camera is none", handovers(np.ones(2, int), np.array([0., 9]), who[:2], np.array([1, 2])) == (0, 0))
+check("handovers: the made-up halls keep over 85%", handovers(r[:, 0].astype(int), r[:, 2], truth, join(r[:, 0].astype(int), r[:, 1].astype(int), r[:, 2], r[:, 3:5], r[:, 5], look))[0] > 0.85 * handovers(r[:, 0].astype(int), r[:, 2], truth, truth)[1])
 check("cameras: no sightings, no people", len(join(*[np.zeros(0)] * 3, np.zeros((0, 2)), np.zeros(0), {})) == 0)
 
 print(f"\n{check.failed} failed" if check.failed else "\nall checks passed")

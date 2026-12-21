@@ -132,3 +132,30 @@ def join(cam, track, t, xy, err, looks):
     first = {p: min(t[rows[k]].min() for k in np.flatnonzero(who == p)) for p in np.unique(who)}
     name = {p: k + 1 for k, p in enumerate(sorted(first, key=lambda p: (first[p], p)))}
     return np.array([name[p] for p in who])[idx]
+
+
+def agreement(truth, got):
+    """The share of sightings under the right number, with one number per person (IDF1 when every sighting is found)."""
+    n = np.zeros((truth.max() + 1, got.max() + 1))
+    np.add.at(n, (truth, got), 1)
+    return n[linear_sum_assignment(-n)].sum() / len(truth)
+
+
+def handovers(cam, t, truth, got, rest=1.0):
+    """Every time a person turns up in a camera that had not seen them for `rest` seconds, while or after another camera did:
+    do they keep the number they had there? Returns how many were kept and how many there were."""
+    kept = total = 0
+    for p in np.unique(truth):
+        r = np.flatnonzero(truth == p)
+        r = r[np.lexsort((cam[r], t[r]))]
+        seen, before = {}, {}                                   # camera -> last time; camera -> number there
+        for k in r:
+            c = cam[k]
+            others = [o for o in seen if o != c]
+            if t[k] - seen.get(c, -np.inf) > rest and others:
+                last = max(others, key=lambda o: (seen[o], o))
+                if seen[last] >= seen.get(c, -np.inf):          # otherwise they only came back to the same camera
+                    total += 1
+                    kept += got[k] == before[last]
+            seen[c], before[c] = t[k], got[k]
+    return kept, total
