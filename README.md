@@ -1,23 +1,32 @@
 # Crowd Monitoring
 
-Turns video from one fixed camera into a live floor plan of a crowd: how many people, how dense, which way they walk, and an alert when an area gets too full.
+Turns video from one fixed camera into a moving floor plan of a crowd: how many people, how dense, which way they walk, and an alert when an area gets too full.
 
 <a href="demo/demo.mp4"><img src="demo/demo.webp" width="100%" alt="Shibuya Crossing from above. Colored trails follow people across the street, a marked area turns red with the label overcrowding, and a floor plan on the right shows everyone from straight above. The counter reads about 240 people."></a>
 
 Each trail is one person and its color is their walking direction. The glow is crowd density. The marked area turns red when it holds more than one person per square meter. Click the picture for the full clip.
 
-**Try it in your browser:** [crowd.darioushclapp.com](https://crowd.darioushclapp.com). Your video stays on your device.
+**Try it in your browser:** [crowd.darioushclapp.com](https://crowd.darioushclapp.com).
 
 This is real footage of Shibuya Crossing in Tokyo, with faces blurred. IDs are anonymous numbers that mean nothing outside one video: there is no face recognition. Nobody has counted this clip by hand, so its numbers are unchecked, and its meters come from an assumed average height. The biggest limit is that in a packed crowd, people often get a new number after being hidden.
 
 ## How it works
 
-![Four views of the same moment: boxes around people, trails that follow them, the floor plan from above, and a glow where the crowd is thick.](docs/steps.jpg)
+<p>
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/how-it-works-phone-dark.webp">
+  <source media="(max-width: 600px)" srcset="docs/how-it-works-phone-light.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/how-it-works-dark.webp">
+  <img alt="The same moment four times. 1: pink boxes around people in a gray street. 2: colored trails behind them, marked 134 followed one by one. 3: the same trails on a floor grid, seen from straight above. 4: a pink glow where the crowd is thick, marked about 240 people." src="docs/how-it-works-light.webp" width="100%">
+</picture>
+</p>
+
+One real moment of the clip above, in gray so the results stand out. The two counts are for the whole picture, a little wider than shown.
 
 1. **Find.** A neural network draws a box around each person. Big pictures are cut into tiles so distant people stay large enough to see.
 2. **Follow.** The tracker guesses where each person will be next and pairs the guesses with the new boxes. It uses position and motion only, never what someone looks like.
-3. **Map.** A homography, a formula that maps one flat surface to another, turns the spot under a person's feet into meters on the floor. Flow, line counts and alerts are worked out there.
-4. **Estimate.** In a thick crowd many people have no box. A second network then estimates how many people are in each part of the picture, and everything based on it says "density estimate".
+3. **Map.** A homography, a formula that maps one flat surface to another, turns the spot under a person's feet into meters on the floor. The lines in the picture are about 5 meters apart. Flow, line counts and alerts are worked out there.
+4. **Estimate.** In a thick crowd many people have no box. A second network then estimates how many people are in each part of the picture: here about 240, with 134 of them followed. Everything based on it says "density estimate".
 
 ## Try it
 
@@ -63,46 +72,16 @@ Measured on public footage with published answers. IDF1 is a standard score for 
 | Finding people from overhead, camera never seen | 648 labeled | 94% found |
 | How often alerts are right on real video | no labeled footage found | **not tested** |
 
-- The tracker and the line counter were tuned on the path and the station hall, so those rows are a little flattering. [The tracker's test on unseen videos](#tracker-against-bytetrack) is below.
+- The tracker and the line counter were tuned on the path and the station hall, so those rows are a little flattering. [On videos it was not tuned on](docs/results.md#tracker-against-bytetrack), the tracker is compared with ByteTrack, the usual choice.
 - `selfcheck.py` runs more than 80 checks on made-up tracks and pictures. They show that the alert rules do what they say and that heads come out blurred, not how often an alert is right in real life. The alert for a crowd suddenly running has never fired on real footage.
 - The density estimate runs low in the thickest crowds: by 16% in the two larger scenes.
 - The overhead detector was retrained on the first 60% of one camera's video and tested on the rest. Without retraining, 43% of the boxes there were wrong, and IDF1 was 60. On the unseen camera retraining made no difference, and its labels are too incomplete to count wrong boxes.
 - Only the path and the first overhead camera have a measured floor. Elsewhere meters, speeds and people per square meter are rough.
 - The camera must not move, the floor must be flat, and it works on recorded video, not a live feed.
 
-### The website against the desktop version
+**Against ByteTrack**, the usual tracker for this job, this one is ahead on the two crowded videos and close to a tie on the two calmer ones. One of each was never used for tuning. On the unseen calmer one, a street at night, it swaps people's numbers more often: 113 times against 79. [The scores](docs/results.md#tracker-against-bytetrack)
 
-Given the same boxes, the website's JavaScript and the Python agree on every track, count and estimate in four test videos. The difference is in finding people: the page uses a smaller network and looks at about 8 frames per second instead of every one.
-
-Eleven real street videos from Wikimedia Commons were run through the page, and one picture of each was counted by eye where that was possible. In seven of nine the page was close, never more than three people off. It fell clearly short in two (21 of about 34, 2 of about 5), both filmed with a moving camera, where small or shaded people were missed. The rule for switching from boxes to the estimate was set with some of these videos, so this is not a fully independent test.
-
-| Ten seconds of | By eye | The page |
-|---|---|---|
-| Crossing at dusk | about 18 | 20 |
-| Crossing in winter sun | about 16 | 19 |
-| Crossing with traffic | about 16 | 16 |
-| Quiet shopping street | 5 | 6 |
-| Market stall, upright phone video | about 16 | 14 |
-| Painter, close up | 1 | 1 |
-| Road at night, only buses | 0 | 0 |
-| Shaded square, moving camera | about 5 | 2 |
-| Office district, moving camera | about 34 | 21 |
-| Two packed streets | too many to count | about 84 and 100 |
-
-Tried in Chrome, Firefox and the engine Safari uses, on a Mac. **Not tested:** a real iPhone or Android phone, and Windows.
-
-### Tracker against ByteTrack
-
-ByteTrack is the usual choice for this job. Both got the same boxes and were tuned on the same two videos. Each cell is HOTA, which weighs finding people and keeping their numbers equally, then IDF1.
-
-| Video | ByteTrack | Ours |
-|---|---|---|
-| Path (used for tuning) | 64.7 / 89.0 | 64.4 / 88.4 |
-| Station hall (used for tuning) | 45.6 / 54.6 | **48.6 / 58.5** |
-| Night street, unseen | 54.7 / 62.4 | 55.3 / 63.2 |
-| Busy square, unseen | 23.1 / 28.0 | **26.4 / 33.0** |
-
-The street and the path are close to ties. On the street ours also swaps people's numbers more often, 113 times against 79. The clear gains are in the two crowded videos. Nothing was tuned on the unseen ones.
+**The website** uses a smaller network and looks at about 8 frames per second instead of every one. On nine real street videos counted by eye it was within three people in seven, and fell clearly short in two, both filmed with a moving camera. It has not been tried on a real phone or on Windows. [The full comparison](docs/results.md#the-website-against-the-desktop-version)
 
 ## Privacy
 
@@ -131,6 +110,6 @@ One detector found under 1% of the people when the camera looked straight down, 
 | PyTorch, OpenCV, NumPy, SciPy, timm | BSD, Apache-2.0 or MIT |
 | [TrackEval](https://github.com/JonathonLuiten/TrackEval) and [Trackers](https://github.com/roboflow/trackers), used only for scoring | MIT, Apache-2.0 |
 
-**Footage:** the demo uses [Shibuya Crossing, Tokyo, Japan](https://commons.wikimedia.org/wiki/File:Shibuya_Crossing,_Tokyo,_Japan_(video).webm) by Basile Morin, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), cut, blurred and drawn over. The website shows [a night crossing in Mexico City](https://commons.wikimedia.org/wiki/File:Cruce_peatonal_de_Eje_Central_L%C3%A1zaro_C%C3%A1rdenas_y_Avenida_Madero,_Ciudad_de_M%C3%A9xico.webm) by ProtoplasmaKid, CC BY-SA 4.0, cut and blurred. The files in `demo/`, `web/sample/` and `docs/steps.jpg` carry that same license. Tests use [MOTChallenge](https://motchallenge.net/data/MOT20/) videos (CC BY-NC-SA 3.0) and the ETH Walking Pedestrians set by Pellegrini and Ess (research data with no license text). Neither is included here; `get_data.py` fetches them from their owners.
+**Footage:** the demo uses [Shibuya Crossing, Tokyo, Japan](https://commons.wikimedia.org/wiki/File:Shibuya_Crossing,_Tokyo,_Japan_(video).webm) by Basile Morin, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), cut, blurred and drawn over. The website shows [a night crossing in Mexico City](https://commons.wikimedia.org/wiki/File:Cruce_peatonal_de_Eje_Central_L%C3%A1zaro_C%C3%A1rdenas_y_Avenida_Madero,_Ciudad_de_M%C3%A9xico.webm) by ProtoplasmaKid, CC BY-SA 4.0, cut and blurred. The files in `demo/` and `web/sample/`, and the pictures in `docs/`, carry that same license. Tests use [MOTChallenge](https://motchallenge.net/data/MOT20/) videos (CC BY-NC-SA 3.0) and the ETH Walking Pedestrians set by Pellegrini and Ess (research data with no license text). Neither is included here; `get_data.py` fetches them from their owners.
 
 The code is under the [MIT license](LICENSE).

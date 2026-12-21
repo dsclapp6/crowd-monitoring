@@ -94,7 +94,7 @@ Someone testing the project broke it on purpose, one line at a time, to see whet
 
 The same person reran my comparison with ByteTrack and got other numbers for the two unseen videos. My boxes for those two had been saved before I changed how the picture is cut up, and the scoring had quietly used the old ones. With the right boxes my lead on the street shrank to almost nothing. Saved boxes now carry the settings that made them, and the program refuses them if anything differs. I compared a few frames of every other saved file with fresh ones: all matched.
 
-A misspelled setting was worse than it looked. With `max_peple` instead of `max_people`, the program ran happily and the alert could never fire. Now it stops and suggests the right name.
+A misspelled setting was worse than it looked. With `max_peple` instead of `max_people`, the program ran happily and the alert could never fire. Now it stops and suggests the right name. A right name with the wrong kind of value was the next gap: an area with two corners, or `"blur": "false"` in quotes, went straight through. Every setting is now checked for the kind of value it can hold.
 
 A last check was to install everything again from nothing, as a stranger would. The site that hosts the sample footage refused, because I had downloaded too much from it that day, and the setup stopped there. Now it fetches everything else and says which file to save by hand.
 
