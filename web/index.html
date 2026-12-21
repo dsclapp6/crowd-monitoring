@@ -3,138 +3,72 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Crowd Monitoring: turn a street video into a live floor plan</title>
-<meta name="description" content="Drop in a video of a crowd. This page follows everyone as an anonymous dot, counts who crosses a line, and shows where it gets too full. Your video stays on your device.">
-<meta name="theme-color" content="#eceef1">
-<meta property="og:title" content="Crowd Monitoring">
-<meta property="og:description" content="Turns a video of a crowd into a live floor plan with counts and density. Runs in your browser.">
+<title>Watch a crowd flow</title>
+<meta name="description" content="Drop in a street video and see everyone in it as a trail of light, from the street or from above.">
+<meta name="theme-color" content="#141015">
+<meta property="og:title" content="Watch a crowd flow">
+<meta property="og:description" content="Everyone in a street video as a trail of light, from the street or from above.">
 <meta property="og:image" content="https://crowd.darioushclapp.com/sample/poster.jpg">
 <link rel="canonical" href="https://crowd.darioushclapp.com/">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="preload" href="overpass.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="shoulders.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="figtree.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script type="module" src="app.js"></script>
 </head>
 <body>
-<a class="skip" href="#tool">Skip to the tool</a>
-<header>
-  <h1>Crowd Monitoring</h1>
-  <p>Drop in a video of a crowd and see it from above: how many people, which way they walk, and where it gets too full.</p>
-</header>
-
-<main>
-<section id="tool" aria-label="Crowd tool">
-  <div id="top">
-    <label class="button main"><input type="file" id="pick" accept="video/*,.mp4,.mov,.m4v,.webm"><span>Choose a video</span></label>
-    <p id="status" role="status">Sample: Shibuya Crossing, Tokyo. Your own video never leaves this device.</p>
-    <button type="button" id="live">Run a street crossing live</button>
-    <button type="button" id="stop" hidden>Stop here</button>
-  </div>
-
-  <form id="setup" hidden>
-    <label>Start at <output id="startText">0 s</output><input type="range" id="start" min="0" max="0" step="0.1" value="0"></label>
-    <label>Length <select id="length"><option value="10">10 s</option><option value="20" selected>20 s</option><option value="40">40 s</option></select></label>
-    <button class="main" id="run">Find the crowd</button>
-    <p id="cost"></p>
-  </form>
-
+<main id="stage">
+  <canvas id="gl" aria-hidden="true"></canvas>
+  <canvas id="ink" role="img" aria-label="The street, with a trail of light behind each person"></canvas>
+  <video id="video" playsinline muted preload="none" tabindex="-1" aria-hidden="true"></video>
+  <div id="handles"></div>
   <div id="bar" hidden role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100"><i></i></div>
 
-  <div id="views">
-    <figure id="camera">
-      <div id="stage">
-        <video id="video" playsinline muted preload="none" tabindex="-1" aria-hidden="true"></video>
-        <canvas id="scene" role="img" aria-label="The video, with a trail behind each person"></canvas>
-        <div id="handles"></div>
-      </div>
-    </figure>
-    <figure id="above">
-      <canvas id="plan" role="img" aria-label="Floor plan: everyone as a dot, seen from above"></canvas>
-      <figcaption id="planNote"></figcaption>
-    </figure>
-  </div>
-
-  <div id="time">
-    <button type="button" id="play" aria-label="Play"><svg viewBox="0 0 20 20" aria-hidden="true"><path id="playIcon" d="M5 3l12 7-12 7z"/></svg></button>
-    <div id="track">
-      <canvas id="curve" aria-hidden="true"></canvas>
-      <input type="range" id="seek" min="0" max="1" step="any" value="0" aria-label="Time in the video">
+  <div id="ui">
+    <nav id="tools" aria-label="Tools">
+      <button type="button" data-tool="line" aria-pressed="false">Line</button>
+      <button type="button" data-tool="area" aria-pressed="false">Area</button>
+      <button type="button" data-tool="alert" aria-pressed="false">Alert</button>
+      <button type="button" data-tool="floor" aria-pressed="false">Floor</button>
+    </nav>
+    <div id="panel" hidden>
+      <div data-for="line"><p class="read"><span id="in">0</span> in, <span id="out">0</span> out</p><button type="button" class="quiet" id="swap">Swap sides</button></div>
+      <div data-for="area"><p class="read"><span id="inside">0</span> inside</p><p id="areaNote"></p></div>
+      <div data-for="alert"><label class="read">Too full above <input type="number" id="limit" min="1" max="9999" value="20" inputmode="numeric"></label><p id="alerts" aria-live="polite"></p></div>
+      <div data-for="floor"><p>Drag the corners onto a rectangle you know.</p><label><input type="number" id="wide" min="0.5" max="200" step="0.1" value="5" inputmode="decimal"> m wide</label> <label><input type="number" id="deep" min="0.5" max="200" step="0.1" value="5" inputmode="decimal"> m deep</label></div>
     </div>
-    <output id="clock">0.0 s</output>
+
+    <header id="intro">
+      <h1>Watch a crowd flow.</h1>
+      <p id="say" role="status">Drop in a street video and follow everyone in it.</p>
+      <form id="setup" hidden>
+        <label>From <output id="startText">0 s</output><input type="range" id="start" min="0" max="0" step="0.1" value="0"></label>
+        <label>For <select id="length"><option value="10">10 s</option><option value="20" selected>20 s</option><option value="40">40 s</option></select></label>
+        <button class="main" id="run">Find people</button>
+      </form>
+      <p id="warn" role="alert" hidden></p>
+      <div id="acts">
+        <label class="button main"><input type="file" id="pick" accept="video/*,.mp4,.mov,.m4v,.webm"><span>Use your video</span></label>
+        <button type="button" class="quiet" id="live">Run it live</button>
+        <button type="button" class="quiet" id="stop" hidden>Stop</button>
+      </div>
+    </header>
+
+    <p id="count"><output id="now">0</output><span>people in view</span></p>
+
+    <div id="time">
+      <button type="button" id="play" aria-label="Pause"><svg viewBox="0 0 20 20" aria-hidden="true"><path id="playIcon" d="M4 3h4v14H4zM12 3h4v14h-4z"/></svg></button>
+      <input type="range" id="seek" min="0" max="1" step="any" value="0" aria-label="Time in the video">
+      <label id="view"><span>Street</span><input type="range" id="tilt" min="0" max="1" step="0.01" value="0" aria-label="From the street to the map"><span>Map</span></label>
+    </div>
   </div>
-
-  <div id="read">
-    <div><h2>In view</h2><p class="big" id="now">0</p><p id="nowNote"></p></div>
-    <div><h2>Crossed the line</h2><p class="big"><span id="in">0</span> <small>in</small> <span id="out">0</span> <small>out</small></p><p>Drag the line's ends. <button type="button" class="plain" id="swap">Swap in and out</button></p></div>
-    <div><h2>Inside the area</h2><p class="big" id="inside">0</p><p id="areaNote"></p></div>
-    <div><h2>Too full</h2><p><label>Warn above <input type="number" id="limit" min="1" max="9999" value="50" inputmode="numeric"> people</label></p><p id="alerts" aria-live="polite"></p></div>
-  </div>
-
-  <div id="options">
-    <fieldset><legend>Show</legend>
-      <label><input type="checkbox" id="showTrails" checked> Trails</label>
-      <label><input type="checkbox" id="showHeat" checked> Density</label>
-      <label><input type="checkbox" id="showBlur" checked> Blurred heads</label>
-    </fieldset>
-    <details id="floor">
-      <summary>Set the floor</summary>
-      <p>Drag the four corners onto a rectangle on the ground that you know the size of, such as a crossing or a tiled square.</p>
-      <label>Width <input type="number" id="wide" min="0.5" max="200" step="0.1" value="5" inputmode="decimal"> m</label>
-      <label>Depth <input type="number" id="deep" min="0.5" max="200" step="0.1" value="5" inputmode="decimal"> m</label>
-      <button type="button" id="guess">Back to the guess</button>
-    </details>
-  </div>
-  <p id="warn" role="alert" hidden></p>
-</section>
-
-<section id="how">
-  <h2>How it works</h2>
-  <ol>
-    <li><b>Find.</b> A small neural network draws a box around each person, about eight times per second of video.</li>
-    <li><b>Follow.</b> Boxes are joined into trails by position and motion alone. The page never compares faces or clothes, and a trail's number means nothing outside this video.</li>
-    <li><b>Map.</b> The spot under each person's feet is turned into meters on the floor. The floor is guessed from how tall people look, unless you set it.</li>
-    <li><b>Estimate.</b> In a thick crowd many people have no box. A second network then estimates how many there are, and the count gets a "~" in front.</li>
-  </ol>
-</section>
-
-<section id="works">
-  <h2>What works, and how well</h2>
-  <p>Ten seconds of eleven real street videos from Wikimedia Commons, run through this page in Chrome. The count at one moment is compared with a count by eye of the same picture.</p>
-  <table>
-    <tr><th>Video</th><th>By eye</th><th>This page</th></tr>
-    <tr><td>Crossing at dusk</td><td>about 18</td><td>20</td></tr>
-    <tr><td>Crossing in winter sun</td><td>about 16</td><td>19</td></tr>
-    <tr><td>Crossing with traffic</td><td>about 16</td><td>16</td></tr>
-    <tr><td>Quiet shopping street</td><td>5</td><td>6</td></tr>
-    <tr><td>Market stall, upright phone video</td><td>about 16</td><td>14</td></tr>
-    <tr><td>Painter, close up</td><td>1</td><td>1</td></tr>
-    <tr><td>Road at night, only buses</td><td>0</td><td>0</td></tr>
-    <tr><td>Shaded square, moving camera</td><td>about 5</td><td>2</td></tr>
-    <tr><td>Office district, moving camera</td><td>about 34</td><td>21</td></tr>
-    <tr><td>Two packed streets</td><td>too many to count</td><td>about 84 and 100</td></tr>
-  </table>
-  <p>The ones it missed were small, far away or in shade. These videos also helped to decide when to switch from counting boxes to estimating, so they are not a fully independent test.</p>
-  <ul>
-    <li>Keep the camera still and look down at an angle. Each person should be at least about 40 pixels tall.</li>
-    <li>In a thick crowd, trails break and people get new numbers. Trust the total more than a single trail there.</li>
-    <li>It does not work from straight above, and signs or statues shaped like people can be counted.</li>
-    <li>Meters are rough unless you set the floor.</li>
-    <li>The page uses a smaller network than <a href="https://github.com/dsclapp6/crowd-monitoring">the desktop version</a> and looks at about eight frames a second instead of all of them.</li>
-    <li>Without WebGPU it runs on the processor: five frames a second, less detail, and several minutes of waiting.</li>
-  </ul>
-</section>
-
-<section id="private">
-  <h2>Where your video goes</h2>
-  <p>Nowhere. The networks are downloaded to your browser and run there. Nothing is uploaded, and there are no cookies and no analytics. Blurring covers the heads the detector finds and can miss some.</p>
-  <p>Filming people has rules that differ by country. Check yours, and tell people, before you watch a real place with this.</p>
-</section>
 </main>
 
 <footer>
-  <p><a href="https://github.com/dsclapp6/crowd-monitoring">Code, desktop version and build log</a> <a href="https://darioushclapp.com">darioushclapp.com</a> <a href="licenses.txt">Licenses</a></p>
-  <p>Samples: <a href="https://commons.wikimedia.org/wiki/File:Shibuya_Crossing,_Tokyo,_Japan_(video).webm">Shibuya Crossing, Tokyo, Japan</a> by Basile Morin, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>, and <a href="https://commons.wikimedia.org/wiki/File:Piedira_pasejo_en_strato_Respubliko_(Tjumeno).webm">a crossing in Tyumen, Russia</a> by RG72, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Both are shortened, with heads blurred, and the edited clips carry the same license.</p>
+  <a href="https://github.com/dsclapp6/crowd-monitoring">GitHub</a>
+  <a href="about.html">About</a>
+  <a href="https://darioushclapp.com">darioushclapp.com</a>
 </footer>
-<noscript>This tool runs in your browser and needs JavaScript.</noscript>
+<noscript>This page runs in your browser and needs JavaScript.</noscript>
 </body>
 </html>

@@ -86,7 +86,7 @@ def main():
         (ROOT / "data/ewap_dataset").rename(ROOT / "data/ewap")
     hub = "https://huggingface.co/"
     files = {"data/demo/shibuya.webm": "https://upload.wikimedia.org/wikipedia/commons/5/53/Shibuya_Crossing%2C_Tokyo%2C_Japan_%28video%29.webm",
-             "data/demo/crossing.webm": "https://upload.wikimedia.org/wikipedia/commons/0/07/Piedira_pasejo_en_strato_Respubliko_%28Tjumeno%29.webm",
+             "data/demo/madero.webm": "https://upload.wikimedia.org/wikipedia/commons/5/5b/Cruce_peatonal_de_Eje_Central_L%C3%A1zaro_C%C3%A1rdenas_y_Avenida_Madero%2C_Ciudad_de_M%C3%A9xico.webm",
              "models/zip_n_nwpu.pth": hub + "Yiming-M/ZIP-N/resolve/main/checkpoints/nwpu/best_nae.pth",
              "models/yunet.onnx": "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx"}
     for size in ("medium", "small"):

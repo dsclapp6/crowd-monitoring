@@ -98,6 +98,14 @@ A misspelled setting was worse than it looked. With `max_peple` instead of `max_
 
 A last check was to install everything again from nothing, as a stranger would. The site that hosts the sample footage refused, because I had downloaded too much from it that day, and the setup stopped there. Now it fetches everything else and says which file to save by hand.
 
+### A page that is mostly the street
+
+The first page had a dashboard over the video and more than 600 words. The new one is the street at night with a trail of light behind everyone, then the street tips up into a map seen from above. I found a night crossing in Mexico City on Wikimedia Commons, filmed from a still camera, to replace the daytime clip.
+
+The first map was a long thin spike. The floor is guessed from how tall people look, and on this street it runs out to 120 meters, where one pixel covers meters of ground. The map now stops at the nearest three quarters of everyone's feet. The trails also zigzagged, because feet wobble a little from frame to frame. Averaging each point with its neighbors fixed that.
+
+The big number jumped between a count and an estimate. The page reads the density map once a second, about every 9 frames of this clip, but the sample saved one every 8, so most seconds found nothing. The sample now saves one exactly where the page looks.
+
 ## What it taught
 
 - Look at the picture. The mirrored map, the leaping trails and the visible face all passed every number I had.

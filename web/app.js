@@ -1,16 +1,18 @@
-// The page: reads the video frame by frame, shows the result, and lets the visitor move the line, the area and the floor.
-import { Floor, Tracker, analyze, heat, homography, locate, tiles } from "./core.js";
+// The page: reads the video frame by frame, draws everyone as a trail of light, and tips the street up into a map.
+import { Floor, Tracker, analyze, homography, invert, locate, tiles } from "./core.js";
 
 const $ = id => document.getElementById(id);
 const FILES = { "ort/webgpu.wasm.gz": 7101248, "ort/cpu.wasm.gz": 3792479, "models/people.onnx": 21397202, "models/density.onnx": 6758943 };
 // Chosen on two labeled videos, see the README. tall: how many pixels high the network should see a typical person.
 const SURE = 0.5, TALL = 120, FAST = { fps: 25 / 3, tiles: 12 }, SLOW = { fps: 5, tiles: 4 };
-const INK = "#1a1c22", ACCENT = "#7440cf";
+const PINK = [255, 63, 164], NIGHT = [20, 16, 21];
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const EXPOSE = still ? 1e9 : 5;                       // seconds of path each trail keeps, like a long exposure
 
-const video = $("video"), scene = $("scene"), plan = $("plan"), curve = $("curve");
+const video = $("video"), glCanvas = $("gl"), ink = $("ink");
 const pic = document.createElement("canvas");        // the frame being shown while the video is not playing
 let src = null, raw = null, place = null, result = null, floorMap = null, at = 0, playing = false, job = null, busy = false;
-let line = [], area = [], ground = [], trails = new Map(), plot = null, peakHeat = 0.15, settle = 0;
+let line = [], area = [], ground = [], trails = new Map(), plot = null, settle = 0, tool = null, tilt = 0, autoTilt = !still;
 
 // ---------- reading a video ----------
 
@@ -21,9 +23,6 @@ const once = (el, name, ms = 10000) => new Promise((ok, no) => {
   el.addEventListener(name, good); el.addEventListener("error", bad);
 });
 
-/** A clip from this site, fetched whole: jumping around in it needs a server that sends parts of files, and not all do. */
-const whole = async url => url.startsWith("blob:") ? url : URL.createObjectURL(await (await fetch(url)).blob());
-
 /** Wait for the first picture. The short play is for iPhones, which may not decode anything until asked to play. */
 function ready() {
   video.preload = "auto";
@@ -33,6 +32,7 @@ function ready() {
 
 async function open(url, name) {
   halt();
+  video.loop = false;
   video.src = url;
   await ready();
   if (!isFinite(video.duration)) {                   // some recorders leave the length out; looking for the end reveals it
@@ -173,27 +173,29 @@ async function run(start, seconds) {
     }
     await next?.catch(() => {});
     if (mine !== job) return;
+    busy = false;
     finish(checks > 1 && moved / checks >= 0.5);
   } catch (e) {
     console.warn(e);
-    warn(e.message === "unreadable" ? "The browser stopped being able to read this video. Try saving it as an MP4 (H.264) and dropping it in again."
-      : `That did not work: ${e.message}. Reload the page to try again, or use a shorter or smaller video.`);
+    warn(e.message === "unreadable" ? "This browser stopped reading the video. Save it as an MP4 and try again."
+      : `That did not work: ${e.message}. Reload, or try a shorter video.`);
     say("Stopped.");
   } finally {
-    if (mine === job) { busy = false; $("bar").hidden = $("stop").hidden = true; $("live").hidden = false; $("setup").hidden = !src?.own; }
+    if (mine === job) { busy = false; $("bar").hidden = $("stop").hidden = true; $("live").hidden = false; $("setup").hidden = true; }
   }
 }
 
 function finish(moving) {
   locateAll(false);
-  show(0);
+  pace();
   const people = new Set(place.rows.map(r => r[1])).size;
   if (!people && !result.frames.some(f => f.estimate)) {
-    warn("No people found here. This works on video from a fixed camera that looks down at an angle, where each person is at least about 40 pixels tall. It does not work on cartoons, or from straight above.");
-    return say("Done, but nobody was found.");
+    warn("Nobody found. Film from a still camera, looking down at people at least 40 pixels tall.");
+    return say("Done.");
   }
-  say(`Done: ${(raw.count / raw.fps).toFixed(0)} s of video. Press play, or drag the line and the area.`);
-  if (moving) warn("The camera seems to move in this video. Trails, crossings and the floor plan assume it stands still, so do not trust them here.");
+  say(`${(raw.count / raw.fps).toFixed(0)} seconds, ${people} people.`);
+  if (moving) warn("The camera moves here, so trails and the map are unreliable.");
+  play();
 }
 
 // ---------- results ----------
@@ -201,64 +203,139 @@ function finish(moving) {
 function locateAll(live) {
   place = locate(raw.found, { fps: raw.fps, w: raw.w, h: raw.h, floor: floorMap, live });
   trails = new Map();
-  for (const r of place.rows) trails.has(r[1]) ? trails.get(r[1]).push(r) : trails.set(r[1], [r]);
-  const xs = place.rows.filter(r => r[7] !== null).map(r => r[7]).sort((a, b) => a - b), ys = place.rows.filter(r => r[7] !== null).map(r => r[8]).sort((a, b) => a - b);
-  const q = (v, p) => v[Math.floor((v.length - 1) * p)];
-  // a few people at the far edge would stretch the plan to nothing, so it covers the middle 96%
-  plot = xs.length ? [Math.floor(q(xs, .02)) - 1, Math.floor(q(ys, .02)) - 1, Math.ceil(q(xs, .98)) + 1, Math.ceil(q(ys, .98)) + 1] : [0, 0, 10, 10];
-  if (plot[2] - plot[0] > 120) plot = [-60, plot[1], 60, plot[3]];
-  if (plot[3] - plot[1] > 120) plot[1] = plot[3] - 120;
+  for (const r of place.rows) {
+    r.at = r[7] === null ? null : place.floor.toImage(r[7], r[8]);     // where the feet are in the picture
+    trails.has(r[1]) ? trails.get(r[1]).push(r) : trails.set(r[1], [r]);
+  }
+  for (const path of trails.values()) {               // feet wobble a little from frame to frame; light trails should not
+    const at = path.map(r => r.at);
+    path.forEach((r, i) => {
+      if (!r.at) return;
+      const near = at.slice(Math.max(0, i - 2), i + 3).filter(Boolean);
+      r.at = [0, 1].map(k => near.reduce((s, p) => s + p[k], 0) / near.length);
+    });
+  }
+  // the map covers the street from the nearer three quarters of everyone's feet down to the bottom edge: farther off,
+  // a pixel covers meters of ground and the map would stretch into a long thin wedge
+  const feet = place.rows.filter(r => r.at).map(r => r.at[1]).sort((a, b) => a - b);
+  const top = feet.length ? Math.min(raw.h * .8, feet[Math.floor(feet.length * .25)]) : null;
+  const corners = top === null ? [] : [[0, top], [raw.w, top], [raw.w, raw.h], [0, raw.h]].map(p => place.floor.toFloor(...p));
+  plot = corners.length && corners.every(Boolean) ? { top, corners } : null;
+  view = null;
   refresh();
-  $("planNote").textContent = { set: "Seen from straight above, in the meters you set.",
-    guessed: "Seen from straight above. The floor is guessed from how tall people look, so distances are rough.",
-    flat: "This view does not show how the floor slants, so the plan is the picture itself with a rough scale. Set the floor below to fix that." }[src.guessed ? "guessed" : place.kind];
 }
 
 function refresh() {
-  result = analyze(raw, place, { line, area, limit: +$("limit").value });
-  heats.clear();
-  peakHeat = 0.15;
-  for (let n = 0; n < raw.count; n += Math.round(raw.fps)) peakHeat = Math.max(peakHeat, ...soften(n).grid);
-  draw(); drawCurve();
+  result = analyze(raw, place, { line, area: tool === "area" || tool === "alert" ? area : null, limit: tool === "alert" ? +$("limit").value : 0 });
+  draw();
 }
 
-const heats = new Map();
-/** Density squares around frame n, each averaged with its neighbors. */
-function soften(n) {
-  if (heats.has(n)) return heats.get(n);
-  const { grid, cols, rows } = heat(result, raw, n, plot), out = new Float32Array(grid.length), K = [1, 2, 1];
-  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-    let sum = 0;
-    for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) sum += (grid[Math.min(rows - 1, Math.max(0, r + i)) * cols + Math.min(cols - 1, Math.max(0, c + j))]) * K[i + 1] * K[j + 1];
-    out[r * cols + c] = sum / 16;
-  }
-  const got = { grid: out, cols, rows };
-  heats.set(n, got);
-  return got;
+// ---------- from the street to the map ----------
+// The street view and the map are two ways to turn picture points into screen points. Between them the page blends the two
+// matrices, which keeps straight lines straight, so the street seems to tip up rather than melt.
+
+let view = null;                                      // the two matrices for the current size
+const mul = (a, b) => a.map(r => [0, 1, 2].map(j => r[0] * b[0][j] + r[1] * b[1][j] + r[2] * b[2][j]));
+const apply = (m, [x, y]) => { const z = m[2][0] * x + m[2][1] * y + m[2][2]; return z > 1e-9 ? [(m[0][0] * x + m[0][1] * y + m[0][2]) / z, (m[1][0] * x + m[1][1] * y + m[1][2]) / z] : null; };
+const ease = t => t * t * (3 - 2 * t);
+
+function size(canvas) {
+  const k = Math.min(devicePixelRatio || 1, 2), w = Math.round(canvas.clientWidth * k), h = Math.round(canvas.clientHeight * k);
+  if (w && (canvas.width !== w || canvas.height !== h)) { [canvas.width, canvas.height] = [w, h]; view = null; }
+  return [canvas.width, canvas.height, k];
 }
 
-// ---------- drawing ----------
+function views(W, H) {
+  const narrow = W / H < 0.9, s = Math.max(W / raw.w, Math.min(H / raw.h, 1.9 * W / raw.w));
+  const street = [[s, 0, (W - raw.w * s) / 2], [0, s, (H - raw.h * s) * (narrow ? .42 : .5)], [0, 0, 1]];
+  if (!plot) return { street, map: street };
+  // turn the floor so the far side is up and left stays left, then fit the map into the free part of the screen
+  const H0 = place.floor.H, [far0, far1, near1, near0] = plot.corners;
+  const mid = [0, 1].map(k => (far0[k] + far1[k] + near0[k] + near1[k]) / 4);
+  let ux = (far0[0] + far1[0] - near0[0] - near1[0]) / 2, uy = (far0[1] + far1[1] - near0[1] - near1[1]) / 2;
+  const len = Math.hypot(ux, uy) || 1; ux /= len; uy /= len;
+  let R = [[-uy, ux], [-ux, -uy]];                    // away from the camera becomes up
+  if (R[0][0] * (near1[0] - near0[0]) + R[0][1] * (near1[1] - near0[1]) < 0) R = [[uy, -ux], R[1]];      // and left stays left
+  const corners = plot.corners.map(([x, y]) => [R[0][0] * x + R[0][1] * y, R[1][0] * x + R[1][1] * y]);
+  const bx = Math.min(...corners.map(c => c[0])), by = Math.min(...corners.map(c => c[1])), bw = Math.max(...corners.map(c => c[0])) - bx, bh = Math.max(...corners.map(c => c[1])) - by;
+  const [top, bottom, side] = narrow ? [.11, .56, .05] : [.12, .3, .2], fw = W * (1 - 2 * side), fh = H * (1 - top - bottom), m = Math.min(fw / bw, fh / bh);
+  const ox = W * side + (fw - bw * m) / 2 - bx * m, oy = H * top + (fh - bh * m) / 2 - by * m;
+  let map = mul([[R[0][0] * m, R[0][1] * m, ox], [R[1][0] * m, R[1][1] * m, oy], [0, 0, 1]], H0);
+  const c = place.floor.toImage(...mid), z = map[2][0] * c[0] + map[2][1] * c[1] + map[2][2];
+  map = map.map(row => row.map(v => v / z));          // same scale of w as the street view near the middle, so the blend is even
+  return { street, map };
+}
 
-const RAMP = [[60, 25, 120], [116, 64, 207], [188, 140, 255], [246, 236, 255]];
-/** A see-through picture of the density, W wide: where(x, y) says which floor spot each pixel shows. */
-const glass = document.createElement("canvas");
-function glow(g, n, w, h, W, strength, where) {
-  const H = Math.max(1, Math.round(W * h / w)), { grid, cols, rows } = soften(n), [x0, y0] = plot;
-  [glass.width, glass.height] = [W, H];
-  const c = glass.getContext("2d"), im = c.createImageData(W, H), cell = (r, q) => r >= 0 && q >= 0 && r < rows && q < cols ? grid[r * cols + q] : 0;
-  for (let j = 0, o = 0; j < H; j++) for (let i = 0; i < W; i++, o += 4) {
-    const p = where((i + .5) / W, (j + .5) / H);
-    if (!p) continue;
-    const x = p[0] - x0 - .5, y = p[1] - y0 - .5, a = Math.floor(x), b = Math.floor(y), u = x - a, v = y - b;
-    const level = Math.min(1, ((cell(b, a) * (1 - u) + cell(b, a + 1) * u) * (1 - v) + (cell(b + 1, a) * (1 - u) + cell(b + 1, a + 1) * u) * v) / peakHeat);
-    if (level <= 0.01) continue;
-    const k = Math.min(RAMP.length - 2, Math.floor(level * 3)), f = level * 3 - k;
-    for (let z = 0; z < 3; z++) im.data[o + z] = RAMP[k][z] + (RAMP[k + 1][z] - RAMP[k][z]) * f;
-    im.data[o + 3] = 255 * strength * Math.sqrt(level);
-  }
-  c.putImageData(im, 0, 0);
-  g.imageSmoothingEnabled = true;
-  g.drawImage(glass, 0, 0, w, h);
+function matrix(W, H) {
+  view ??= views(W, H);
+  const e = ease(tilt);
+  return view.street.map((row, i) => row.map((v, j) => v * (1 - e) + view.map[i][j] * e));
+}
+
+// ---------- drawing the picture: WebGL, so the street can bend ----------
+
+const gl = glCanvas.getContext("webgl", { alpha: false, antialias: true, preserveDrawingBuffer: true });
+let prog = null, quad = null, texture = null;
+if (gl) {
+  const shader = (type, text) => { const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s); return s; };
+  prog = gl.createProgram();
+  gl.attachShader(prog, shader(gl.VERTEX_SHADER, `attribute vec2 p;uniform mat3 M;uniform vec2 size,view;varying vec2 uv;
+    void main(){vec3 q=M*vec3(p,1.);uv=p/size;gl_Position=vec4((2.*q.x/view.x-q.z),(q.z-2.*q.y/view.y),0.,q.z);}`));
+  gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, `precision mediump float;uniform sampler2D tex;uniform float alpha;varying vec2 uv;
+    void main(){if(uv.x<0.||uv.y<0.||uv.x>1.||uv.y>1.)discard;gl_FragColor=vec4(texture2D(tex,uv).rgb,alpha);}`));
+  gl.linkProgram(prog);
+  quad = gl.createBuffer(); texture = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+}
+
+const frame = document.createElement("canvas");     // the picture as shown, heads blurred when the video is the visitor's own
+function picture() {
+  const source = playing ? video : pic;
+  if (!(source.videoWidth || source.width)) return null;
+  if (!src.own) return source;
+  [frame.width, frame.height] = [raw.w, raw.h];
+  const g = frame.getContext("2d");
+  g.drawImage(source, 0, 0, raw.w, raw.h);
+  if (raw.count) blurHeads(g, frame, raw.w, raw.h, Math.min(Math.floor(at), raw.count - 1));
+  return frame;
+}
+
+function paint(M, W, H, e) {
+  if (!gl) return paint2d(M, W, H, e);
+  gl.viewport(0, 0, W, H);
+  gl.clearColor(...NIGHT.map(v => v / 255), 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  const im = picture();
+  if (!im || !raw) return;
+  gl.useProgram(prog);
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, im);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.uniform2f(gl.getUniformLocation(prog, "size"), raw.w, raw.h);
+  gl.uniform2f(gl.getUniformLocation(prog, "view"), W, H);
+  const draw = (buffer, M, count, alpha) => {
+    const p = gl.getAttribLocation(prog, "p");
+    gl.enableVertexAttribArray(p); gl.vertexAttribPointer(p, 2, gl.FLOAT, false, 0, 0);
+    gl.uniformMatrix3fv(gl.getUniformLocation(prog, "M"), false, M.flatMap((_, j) => M.map(r => r[j])));
+    gl.uniform1f(gl.getUniformLocation(prog, "alpha"), alpha);
+    gl.drawArrays(gl.TRIANGLES, 0, count);
+  };
+  const rect = y => { gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, y, raw.w, y, 0, raw.h, raw.w, y, raw.w, raw.h, 0, raw.h]), gl.DYNAMIC_DRAW); };
+  // one quad is enough: the GPU divides by depth per pixel, so the picture bends exactly as the matrix says
+  if (e < .5) { rect(0); draw(quad, view.street, 6, 1 - e * 2); }   // the buildings and sky fade as the floor tips up
+  if (plot && e > 0) { rect(plot.top); draw(quad, M, 6, 1 - .6 * e); }
+}
+
+/** Without WebGL: the street stays as it is and fades out towards the map. */
+function paint2d(M, W, H, e) {
+  const g = glCanvas.getContext("2d"), im = picture();
+  g.fillStyle = `rgb(${NIGHT})`; g.fillRect(0, 0, W, H);
+  if (!im) return;
+  g.globalAlpha = 1 - .8 * e;
+  const [[s, , x], [, , y]] = view.street;
+  g.drawImage(im, x, y, raw.w * s, raw.h * s);
+  g.globalAlpha = 1;
 }
 
 const soft = document.createElement("canvas");
@@ -280,144 +357,117 @@ function blurHeads(g, source, w, h, n) {
   g.restore();
 }
 
-function fit(canvas, most = 1600) {
-  const k = Math.min(devicePixelRatio || 1, 2), w = Math.round(Math.min(most, canvas.clientWidth * k)), h = Math.round(w * canvas.clientHeight / (canvas.clientWidth || 1));
-  if (w && (canvas.width !== w || canvas.height !== h)) [canvas.width, canvas.height] = [w, h];
-  return [canvas.getContext("2d"), canvas.width, canvas.height];
-}
-
-/** Everyone at moment f: position between the two nearest frames, recent path, and color by walking direction. */
-function people(f) {
-  const n = Math.floor(f), u = f - n, out = [], back = Math.round(2.5 * raw.fps), later = new Map((result.frames[n + 1]?.rows ?? []).map(r => [r[1], r]));
-  for (const r of result.frames[n]?.rows ?? []) {
-    const q = later.get(r[1]) ?? r, mix = i => r[i] === null || q[i] === null ? r[i] : r[i] + (q[i] - r[i]) * u, all = trails.get(r[1]) ?? [], past = all.filter(p => p[0] <= n && p[0] > n - back);
-    const old = past[Math.max(0, past.length - 1 - Math.round(raw.fps))], dt = old ? (n - old[0]) / raw.fps : 0;
-    const vx = dt ? (r[7] - old[7]) / dt : 0, vy = dt ? (r[8] - old[8]) / dt : 0;
-    const color = Math.hypot(vx, vy) < 0.25 || r[7] === null ? "#c9ced8" : `hsl(${Math.round(Math.atan2(vy, vx) * 180 / Math.PI + 360) % 360} 90% 68%)`;
-    out.push({ id: r[1], box: [2, 3, 4, 5].map(mix), x: mix(7), y: mix(8), past, color });
-  }
-  return out;
-}
-
-/** Break a path where it leaps: the person was lost there, and no path was seen. */
-function path(g, points, jump) {
-  g.beginPath();
-  points.forEach(([x, y], i) => i && Math.hypot(x - points[i - 1][0], y - points[i - 1][1]) < jump ? g.lineTo(x, y) : g.moveTo(x, y));
-  g.stroke();
-}
+// ---------- drawing the light ----------
 
 function draw() {
-  if (!src) return;
-  const [g, w, h] = fit(scene), source = playing ? video : pic;
-  if (source.width || source.videoWidth) g.drawImage(source, 0, 0, w, h);
-  else { g.fillStyle = "#0d0e11"; g.fillRect(0, 0, w, h); }
-  if (!result || !raw.count) { drawPlan([]); return; }
-  const s = w / raw.w, n = Math.min(Math.floor(at), raw.count - 1), who = people(Math.min(at, raw.count - 1)), f = result.frames[n];
-  if ($("showBlur").checked && src.own) blurHeads(g, source, w, h, n);
-  if ($("showHeat").checked && place.rows.length) glow(g, n, w, h, 200, 0.5, (x, y) => place.floor.toFloor(x * raw.w, y * raw.h));
-  const k = Math.max(1, w / 900);
-  if (area.length) {
-    g.beginPath(); area.forEach(([x, y]) => g.lineTo(x * s, y * s)); g.closePath();
-    g.fillStyle = f.over ? "rgba(224,40,52,.34)" : "rgba(255,255,255,.06)"; g.fill();
-    g.strokeStyle = f.over ? "#ff5b63" : "#fff"; g.lineWidth = (f.over ? 4 : 2) * k; g.stroke();
+  if (!src || !raw) return;
+  const [W, H, k] = size(ink);
+  size(glCanvas);
+  const M = matrix(W, H), e = ease(tilt);
+  paint(M, W, H, e);
+  const g = ink.getContext("2d");
+  g.clearRect(0, 0, W, H);
+  if (!result || !raw.count) return;
+  const n = Math.min(Math.floor(at), raw.count - 1), f = result.frames[n], P = p => p && apply(M, p);
+  if (e > .02 && plot) grid(g, M, k, e);
+  if (area.length && (tool === "area" || tool === "alert")) {
+    const pts = area.map(p => apply(M, p));
+    if (pts.every(Boolean)) {
+      g.beginPath(); pts.forEach(p => g.lineTo(...p)); g.closePath();
+      g.fillStyle = `rgba(${PINK},${f.over ? .38 : .1})`; g.fill();
+      g.strokeStyle = `rgb(${PINK})`; g.lineWidth = (f.over ? 4 : 2) * k; g.stroke();
+    }
   }
-  if ($("showTrails").checked) for (const p of who) {
-    g.strokeStyle = g.fillStyle = p.color; g.lineWidth = 2 * k; g.lineJoin = "round";
-    const tall = (p.box[3] - p.box[1]) * s, head = [(p.box[0] + p.box[2]) / 2 * s, p.box[1] * s];
-    path(g, [...smooth(p.past.map(r => [(r[2] + r[4]) / 2 * s, r[3] * s])), head], tall * 0.6);
-    g.beginPath(); g.arc(...head, 3.5 * k, 0, 7); g.fill();
-    if (who.length <= 40) { g.lineWidth = 1.5 * k; g.strokeRect(p.box[0] * s, p.box[1] * s, (p.box[2] - p.box[0]) * s, tall); }
+  light(g, n, P, k, e);
+  if (tool === "line" && line.length) {
+    const [a, b] = line.map(p => apply(M, p));
+    if (a && b) {
+      g.lineCap = "round";
+      for (const [color, w] of [["#141015", 8], ["#f3edf1", 3]]) { g.strokeStyle = color; g.lineWidth = w * k; g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); }
+      if (result.gate) arrow(g, M, k);
+    }
   }
-  if (line.length) drawLine(g, line.map(([x, y]) => [x * s, y * s]), k, p => place.floor.toImage(...p).map(v => v * s));
-  if ($("floor").open) {
-    g.setLineDash([8 * k, 6 * k]); g.strokeStyle = "#fff"; g.lineWidth = 2 * k;
-    g.beginPath(); ground.forEach(([x, y]) => g.lineTo(x * s, y * s)); g.closePath(); g.stroke(); g.setLineDash([]);
+  if (tool === "floor") {
+    const pts = ground.map(p => apply(M, p));
+    if (pts.every(Boolean)) { g.setLineDash([8 * k, 6 * k]); g.strokeStyle = "#f3edf1"; g.lineWidth = 2 * k; g.beginPath(); pts.forEach(p => g.lineTo(...p)); g.closePath(); g.stroke(); g.setLineDash([]); }
   }
-  drawPlan(who, n);
+  place2(M, k);
   numbers(n);
 }
 
-const smooth = p => p.map((_, i) => { const a = p.slice(Math.max(0, i - 1), i + 2); return [0, 1].map(k => a.reduce((s, q) => s + q[k], 0) / a.length); });
-
-/** The line with an arrow that points to the "in" side. turn: floor meters -> canvas pixels. */
-function drawLine(g, [a, b], k, turn) {
-  g.lineCap = "round";
-  for (const [color, width] of [["#fff", 7], [ACCENT, 4]]) { g.strokeStyle = color; g.lineWidth = width * k; g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); }
-  if (!result.gate) return;
-  const [[x0, y0], [x1, y1]] = result.gate, len = Math.hypot(x1 - x0, y1 - y0) || 1, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
-  const from = turn([mx, my]), to = turn([mx - (y1 - y0) / len, my + (x1 - x0) / len]), d = Math.hypot(to[0] - from[0], to[1] - from[1]) || 1, ux = (to[0] - from[0]) / d, uy = (to[1] - from[1]) / d;
-  const tip = [from[0] + ux * 34 * k, from[1] + uy * 34 * k];
-  g.fillStyle = ACCENT; g.strokeStyle = "#fff"; g.lineWidth = 2 * k;
-  g.beginPath(); g.moveTo(...tip); g.lineTo(from[0] + ux * 14 * k - uy * 11 * k, from[1] + uy * 14 * k + ux * 11 * k); g.lineTo(from[0] + ux * 14 * k + uy * 11 * k, from[1] + uy * 14 * k - ux * 11 * k); g.closePath(); g.fill(); g.stroke();
-  const label = [from[0] + ux * 52 * k, from[1] + uy * 52 * k];
-  g.font = `700 ${15 * k}px Overpass, sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineWidth = 4 * k; g.strokeStyle = ACCENT; g.strokeText("in", ...label); g.fillStyle = "#fff"; g.fillText("in", ...label);
+/** Each person's path over the last few seconds, brightest where they are now, added up like light. */
+function light(g, n, P, k, e) {
+  const fps = raw.fps, back = EXPOSE * fps, now = at, later = new Map((result.frames[n + 1]?.rows ?? []).map(r => [r[1], r]));
+  g.globalCompositeOperation = "lighter";
+  g.lineCap = g.lineJoin = "round";
+  for (const r of result.frames[n]?.rows ?? []) {
+    const path = (trails.get(r[1]) ?? []).filter(p => p[0] <= n && p[0] > n - back && p.at), q = later.get(r[1]);
+    const u = now - n, head = r.at && q?.at ? [r.at[0] + (q.at[0] - r.at[0]) * u, r.at[1] + (q.at[1] - r.at[1]) * u] : r.at;
+    const far = p => plot && p && p[1] < plot.top;
+    const pts = [...path.map(p => [P(p.at), p[0], far(p.at)]), [P(head), now, far(head)]];
+    for (let i = 1; i < pts.length; i++) {
+      const [a, ta] = pts[i - 1], [b] = pts[i];
+      if (!a || !b || Math.hypot(b[0] - a[0], b[1] - a[1]) > 60 * k) continue;      // a leap means the person was lost there
+      const age = Math.min(1, (now - ta) / back), off = plot && pts[i][2] ? 1 - e : 1;
+      g.strokeStyle = `rgba(${PINK},${(0.9 * (1 - age) ** 1.4 * off).toFixed(3)})`; g.lineWidth = 2.4 * k;
+      g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke();
+    }
+    const h = P(head);
+    if (h && !(far(head) && e > .5)) { g.fillStyle = "#ffd6ec"; g.beginPath(); g.arc(...h, 3.2 * k, 0, 7); g.fill(); }
+  }
+  g.globalCompositeOperation = "source-over";
 }
 
-function drawPlan(who, n = 0) {
-  const [g, w, h] = fit(plan), css = getComputedStyle(document.documentElement), ink = css.getPropertyValue("--ink"), soft = css.getPropertyValue("--soft");
-  g.clearRect(0, 0, w, h);
-  if (!plot || !result) return;
-  const k = w / (plan.clientWidth || w), pad = 14 * k, [x0, y0, x1, y1] = plot, s = Math.min((w - 2 * pad) / (x1 - x0), (h - 2 * pad - 24 * k) / (y1 - y0)), ox = (w - (x1 - x0) * s) / 2, oy = (h - 24 * k - (y1 - y0) * s) / 2;
-  const px = ([x, y]) => [ox + (x - x0) * s, oy + (y - y0) * s];
+/** Meter squares on the floor, showing as the street tips up. */
+function grid(g, M, k, e) {
+  const edge = plot.corners.map(p => apply(M, place.floor.toImage(...p)));
+  if (!edge.every(Boolean)) return;
+  const xs = plot.corners.map(p => p[0]), ys = plot.corners.map(p => p[1]), [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const step = Math.max(x1 - x0, y1 - y0) > 40 ? 5 : 1;
   g.save();
-  g.beginPath(); g.rect(ox, oy, (x1 - x0) * s, (y1 - y0) * s); g.clip();
-  g.fillStyle = "#16181d"; g.fillRect(0, 0, w, h);
-  if ($("showHeat").checked) { g.save(); g.translate(ox, oy); glow(g, n, (x1 - x0) * s, (y1 - y0) * s, 120, 0.95, (x, y) => [x0 + x * (x1 - x0), y0 + y * (y1 - y0)]); g.restore(); }
-  if (result.ground) {
-    g.beginPath(); result.ground.forEach(p => g.lineTo(...px(p))); g.closePath();
-    const over = result.frames[n]?.over;
-    if (over) { g.fillStyle = "rgba(224,40,52,.35)"; g.fill(); }
-    g.strokeStyle = over ? "#ff5b63" : "#fff"; g.lineWidth = 1.5 * k; g.stroke();
-  }
-  for (const p of who) if (p.x !== null) {
-    g.strokeStyle = g.fillStyle = p.color; g.lineWidth = 1.2 * k;
-    if ($("showTrails").checked) path(g, smooth(p.past.filter(r => r[7] !== null).map(r => px([r[7], r[8]]))), 1.2 * s);
-    g.beginPath(); g.arc(...px([p.x, p.y]), 3.4 * k, 0, 7); g.fill();
-  }
-  if (result.gate) drawLine(g, result.gate.map(px), k * .7, px);
+  g.beginPath(); edge.forEach(p => g.lineTo(...p)); g.closePath(); g.clip();
+  g.strokeStyle = `rgba(243,237,241,${(.12 * e).toFixed(3)})`; g.lineWidth = k;
+  g.beginPath();
+  for (let x = Math.ceil(x0 / step) * step; x <= x1; x += step) seg(g, M, [x, y0], [x, y1]);
+  for (let y = Math.ceil(y0 / step) * step; y <= y1; y += step) seg(g, M, [x0, y], [x1, y]);
+  g.stroke();
   g.restore();
-  const step = [1, 2, 5, 10, 20, 50].find(m => m * s > 46 * k) ?? 50;       // scale bar
-  g.strokeStyle = ink; g.fillStyle = soft; g.lineWidth = 2 * k;
-  const by = oy + (y1 - y0) * s + 14 * k;
-  g.beginPath(); g.moveTo(ox, by); g.lineTo(ox + step * s, by); g.stroke();
-  g.font = `${14 * k}px Overpass, sans-serif`; g.textAlign = "left"; g.textBaseline = "middle"; g.fillText(`${step} m`, ox + step * s + 8 * k, by + k);
+}
+function seg(g, M, a, b) {
+  const p = apply(M, place.floor.toImage(...a)), q = apply(M, place.floor.toImage(...b));
+  if (p && q) { g.moveTo(...p); g.lineTo(...q); }
 }
 
-/** The timeline is the size of the crowd; red where the area is too full. */
-function drawCurve() {
-  const [g, w, h] = fit(curve), css = getComputedStyle(document.documentElement);
-  g.clearRect(0, 0, w, h);
-  if (!result) return;
-  const size = f => Math.max(f.estimate ?? 0, f.rows.length), top = Math.max(1, ...result.frames.map(size)), step = w / result.frames.length;
-  result.frames.forEach((f, i) => {
-    g.fillStyle = css.getPropertyValue(f.over ? "--red" : "--accent"); g.globalAlpha = i <= at ? 1 : .42;
-    const tall = Math.max(2, size(f) / top * (h - 4));
-    g.fillRect(i * step, h - tall, Math.max(1, step - (step > 4 ? 1 : 0)), tall);
-  });
-  g.globalAlpha = 1; g.fillStyle = css.getPropertyValue("--ink");
-  g.fillRect(Math.min(w - 3, Math.max(0, (at + .5) * step)), 0, 3, h);
+/** An arrow from the middle of the line towards the side that counts as "in". */
+function arrow(g, M, k) {
+  const [[x0, y0], [x1, y1]] = result.gate, len = Math.hypot(x1 - x0, y1 - y0) || 1, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+  const from = apply(M, place.floor.toImage(mx, my)), to = apply(M, place.floor.toImage(mx - (y1 - y0) / len, my + (x1 - x0) / len));
+  if (!from || !to) return;
+  const d = Math.hypot(to[0] - from[0], to[1] - from[1]) || 1, ux = (to[0] - from[0]) / d, uy = (to[1] - from[1]) / d, a = 30 * k;
+  g.fillStyle = "#f3edf1";
+  g.beginPath(); g.moveTo(from[0] + ux * a, from[1] + uy * a);
+  g.lineTo(from[0] + ux * 12 * k - uy * 10 * k, from[1] + uy * 12 * k + ux * 10 * k); g.lineTo(from[0] + ux * 12 * k + uy * 10 * k, from[1] + uy * 12 * k - ux * 10 * k);
+  g.closePath(); g.fill();
 }
 
 function numbers(n) {
   const f = result.frames[n], about = v => `~${Math.round(v)}`, crossed = way => result.crossings.filter(c => c.n <= n && c.way === way).length;
   const write = (id, text) => { if ($(id).textContent !== String(text)) $(id).textContent = text; };
   write("now", f.estimate === null ? f.rows.length : about(Math.max(f.estimate, f.rows.length)));
-  write("nowNote", f.estimate === null ? "followed one by one" : `estimated; ${f.rows.length} followed one by one`);
   write("in", crossed("in")); write("out", crossed("out"));
   const held = Math.max(f.inArea, f.areaEstimate ?? 0);
   write("inside", !result.ground ? "?" : f.areaEstimate === null ? f.inArea : about(held));
-  $("inside").classList.toggle("full", f.over);
-  write("areaNote", result.ground ? `${(held / (result.m2 || 1)).toFixed(1)} per square meter, in about ${Math.round(result.m2)} m²` : "Part of the area is above the horizon. Drag its corners down onto the floor.");
-  write("clock", `${(n / raw.fps).toFixed(1)} s`);
-  const key = result.alerts.map(a => a.n).join();
+  write("areaNote", result.ground ? `${(held / (result.m2 || 1)).toFixed(1)} per square meter in ${Math.round(result.m2)} m²` : "Drag the corners down onto the floor.");
+  $("seek").value = at;
+  const key = tool === "alert" ? result.alerts.map(a => a.n).join() : "";
   if ($("alerts").dataset.key !== key) {
     $("alerts").dataset.key = key;
-    $("alerts").replaceChildren(...(result.alerts.length ? result.alerts.slice(0, 4).map(a => {
+    $("alerts").replaceChildren(...(result.alerts.length ? result.alerts.slice(0, 3).map(a => {
       const b = document.createElement("button");
-      b.type = "button"; b.className = "plain"; b.textContent = `${(a.n / raw.fps).toFixed(1)} s: ${a.estimate ? "~" : ""}${Math.round(a.people)} people`;
+      b.type = "button"; b.textContent = `${(a.n / raw.fps).toFixed(1)} s: ${a.estimate ? "~" : ""}${Math.round(a.people)} people`;
       b.onclick = () => show(a.n);
       const row = document.createElement("span"); row.append(b, " "); return row;
-    }) : ["Not reached for 2 s in a row."]));
+    }) : ["Not reached for 2 seconds."]));
   }
 }
 
@@ -431,13 +481,11 @@ async function show(n) {
   halt();
   if (!raw?.count || busy) return;
   at = Math.min(raw.count - 1, Math.max(0, n));
-  $("seek").value = at;
-  draw(); drawCurve();
+  draw();
   const mine = ++asked;
   await settle;                                      // one jump at a time; only the latest one is shown
   if (mine !== asked) return;
   settle = (async () => {
-    if (!video.src) { video.src = src.url = await whole(src.url); await ready(); }
     const im = await grab(src.start + at / raw.fps);
     if (mine !== asked || playing) return;
     [pic.width, pic.height] = [im.width, im.height];
@@ -446,58 +494,78 @@ async function show(n) {
   })().catch(() => {});
 }
 
-async function play() {
-  if (playing) return show(at);
+async function play(auto = false) {
+  if (playing && !auto) return show(at);
   if (!raw?.count || busy) return;
   const from = at >= raw.count - 1.5 ? 0 : at;
   try {
     asked++;
     await settle;
-    if (!video.src) { say("Loading the sample video"); video.src = src.url = await whole(src.url); await ready(); say(src.name); }
     video.currentTime = src.start + from / raw.fps;
     await once(video, "seeked").catch(() => {});
     await video.play();
-  } catch { return warn("The video would not play. Press play once more."); }
+  } catch {
+    if (auto) return loop();                         // a browser that blocks playing on its own still gets the tilt
+    return warn("The video would not play. Press play once more.");
+  }
   playing = true;
   $("play").setAttribute("aria-label", "Pause"); $("playIcon").setAttribute("d", "M4 3h4v14H4zM12 3h4v14h-4z");
-  const tick = () => {
-    if (!playing) return;
-    at = (video.currentTime - src.start) * raw.fps;
-    if (at >= raw.count - 1 || video.ended) return show(raw.count - 1);
-    at = Math.max(0, at);
-    $("seek").value = at;
-    draw(); drawCurve();
-    requestAnimationFrame(tick);
-  };
-  tick();
+  loop();
 }
 
-// ---------- line, area and floor handles ----------
+// the clip goes round and round: the trails then read like a long exposure of the street
+let ticking = false, began = 0;
+function loop() {
+  if (ticking) return;
+  ticking = true;
+  const tick = time => {
+    began ||= time;
+    if (autoTilt && time - began > 3500) tilt = Math.min(1, tilt + 1 / 110);      // the one big moment: the street tips up, then stays
+    if (autoTilt && tilt >= 1) autoTilt = false;
+    $("tilt").value = tilt;
+    if (playing) {
+      at = (video.currentTime - src.start) * raw.fps;
+      if (at >= raw.count - 1 || video.ended) { at = 0; video.currentTime = src.start; video.play().catch(() => {}); }
+      at = Math.max(0, at);
+    }
+    draw();
+    if (playing || autoTilt) requestAnimationFrame(tick); else ticking = false;
+  };
+  requestAnimationFrame(tick);
+}
+
+// ---------- tools ----------
 
 function defaults() {
   const { w, h } = raw, p = (...v) => v.map(([x, y]) => [x * w, y * h]);
-  line = p([.5, .42], [.5, .92]);
-  area = p([.56, .5], [.82, .5], [.9, .8], [.54, .8]);
-  ground = p([.35, .5], [.65, .5], [.75, .8], [.25, .8]);
+  line = p([.5, .55], [.5, .95]);
+  area = p([.38, .6], [.62, .6], [.68, .9], [.32, .9]);
+  ground = p([.35, .6], [.65, .6], [.75, .9], [.25, .9]);
+}
+
+function pick(name) {
+  tool = tool === name ? null : name;
+  for (const b of document.querySelectorAll("#tools button")) b.setAttribute("aria-pressed", b.dataset.tool === tool);
+  $("panel").hidden = !tool;
+  for (const d of $("panel").children) d.hidden = d.dataset.for !== tool;
   handles();
+  if (raw?.count) refresh();
 }
 
 function handles() {
-  const box = $("handles"), make = (points, kind, label) => points.map((p, i) => {
-    const b = document.createElement("button"), name = `${label} ${i + 1} of ${points.length}`;
+  const box = $("handles"), points = { line, area, alert: area, floor: ground }[tool];
+  if (!points || !raw?.count) return box.replaceChildren();
+  const kind = tool === "alert" ? "area" : tool === "floor" ? "ground" : tool, label = { line: "Line end", area: "Area corner", ground: "Floor corner" }[kind];
+  box.replaceChildren(...points.map((p, i) => {
+    const b = document.createElement("button");
     b.type = "button"; b.className = `handle ${kind}`;
-    b.setAttribute("aria-label", `${name}. Move with the arrow keys.`);
-    const put = (x, y) => {
-      p[0] = Math.min(raw.w, Math.max(0, x)); p[1] = Math.min(raw.h, Math.max(0, y));
-      b.style.left = `${100 * p[0] / raw.w}%`; b.style.top = `${100 * p[1] / raw.h}%`;
-    };
-    put(...p);
+    b.setAttribute("aria-label", `${label} ${i + 1} of ${points.length}. Move with the arrow keys.`);
+    const put = (x, y) => { p[0] = Math.min(raw.w, Math.max(0, x)); p[1] = Math.min(raw.h, Math.max(0, y)); };
     b.onpointerdown = e => { b.setPointerCapture(e.pointerId); e.preventDefault(); b.focus({ preventScroll: true }); };
     b.onpointermove = e => {
       if (!b.hasPointerCapture(e.pointerId)) return;
-      const r = $("stage").getBoundingClientRect();
-      put((e.clientX - r.left) / r.width * raw.w, (e.clientY - r.top) / r.height * raw.h);
-      changed(kind);
+      const r = ink.getBoundingClientRect(), k = ink.width / r.width, q = apply(invert(matrix(ink.width, ink.height)), [(e.clientX - r.left) * k, (e.clientY - r.top) * k]);
+      if (q) { put(...q); changed(kind); }
     };
     b.onkeydown = e => {
       const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
@@ -508,8 +576,19 @@ function handles() {
       changed(kind);
     };
     return b;
+  }));
+  place2();
+}
+
+/** Keep the handles on their points as the view tips. */
+function place2(M = ink.width && raw ? matrix(ink.width, ink.height) : null, k = ink.width / (ink.clientWidth || 1)) {
+  const points = { line, area, alert: area, floor: ground }[tool];
+  if (!M || !points) return;
+  [...$("handles").children].forEach((b, i) => {
+    const q = apply(M, points[i]);
+    b.hidden = !q;
+    if (q) { b.style.left = `${q[0] / k}px`; b.style.top = `${q[1] / k}px`; }
   });
-  box.replaceChildren(...($("floor").open ? make(ground, "ground", "Floor corner") : [...make(area, "area", "Area corner"), ...make(line, "line", "Line end")]));
 }
 
 let due = 0;
@@ -523,16 +602,15 @@ function setFloor() {
   const W = +$("wide").value, D = +$("deep").value;
   if (!(W > 0 && D > 0)) return;
   const H = homography(ground, [[0, 0], [W, 0], [W, D], [0, D]]);
-  if (!H) return warn("Three of those corners are on one line. Spread them out.");
+  if (!H) return warn("Three corners are on one line. Spread them out.");
   clearWarning();
   floorMap = new Floor(H, [0, 1].map(k => ground.reduce((s, p) => s + p[k], 0) / 4));
-  src.guessed = false;
   locateAll(false);
 }
 
 // ---------- page ----------
 
-const say = text => { $("status").textContent = text; };
+const say = text => { $("say").textContent = text; }, intro = $("say").textContent;
 const warn = text => { $("warn").textContent = text; $("warn").hidden = false; };
 const clearWarning = () => { $("warn").hidden = true; };
 function progress(share, text) {
@@ -540,11 +618,6 @@ function progress(share, text) {
   $("bar").firstElementChild.style.width = `${100 * share}%`;
   $("bar").setAttribute("aria-valuenow", Math.round(100 * share));
   say(`${text}.`);
-}
-/** The stage keeps the video's shape; a tall phone video is kept from filling the whole screen. */
-function shape(w, h) {
-  $("stage").style.aspectRatio = `${w} / ${h}`;
-  $("stage").style.maxWidth = `min(100%, ${Math.round(72 * w / h)}vh)`;
 }
 const pace = () => { $("seek").max = Math.max(1, raw.count - 1); $("seek").value = at; };
 
@@ -561,52 +634,56 @@ async function take(file) {
     src = { ...await open(url, file.name), own: true };
   } catch {
     URL.revokeObjectURL(url);
-    say("That file could not be opened.");
-    warn("This browser cannot read that file. MP4 (H.264) works everywhere. Videos from newer iPhones open in Safari, or after choosing Most Compatible under Settings, Camera, Formats.");
+    warn("This browser cannot read that file. Try an MP4.");
     return sample();
   }
-  raw = { w: src.w, h: src.h, fps: 1, count: 0, found: [], boxes: [], dense: new Map() };
-  result = place = plot = floorMap = null; at = 0;
+  raw = { w: Math.round(src.w * Math.min(1, 1920 / Math.max(src.w, src.h))), h: Math.round(src.h * Math.min(1, 1920 / Math.max(src.w, src.h))), fps: 1, count: 0, found: [], boxes: [], dense: new Map() };
+  result = place = plot = floorMap = null; at = 0; view = null;
   $("handles").replaceChildren();
-  shape(src.w, src.h);
-  $("planNote").textContent = "The floor plan appears here as people are found.";
   $("setup").hidden = false;
-  $("start").max = Math.max(0, src.duration - 2).toFixed(1); $("start").value = 0; $("startText").textContent = "0.0 s";
-  $("cost").textContent = worker ? "" : `The first run downloads ${Math.round((FILES["ort/webgpu.wasm.gz"] + FILES["models/people.onnx"] + FILES["models/density.onnx"]) / 1e6)} MB of networks. They stay in this browser.`;
-  say(`${file.name}: ${src.duration.toFixed(0)} s. The camera should stand still.`);
+  $("start").max = Math.max(0, src.duration - 2).toFixed(1); $("start").value = 0; $("startText").textContent = "0 s";
+  say(worker ? "Choose where to start." : `Choose where to start. The first run downloads ${Math.round((FILES["ort/webgpu.wasm.gz"] + FILES["models/people.onnx"] + FILES["models/density.onnx"]) / 1e6)} MB.`);
   await preview(0);
 }
-
 async function preview(t) {
   const mine = ++asked, im = await grab(t).catch(() => null);
   if (!im || mine !== asked) return;
   [pic.width, pic.height] = [im.width, im.height];
   pic.getContext("2d").drawImage(im, 0, 0);
-  draw();
+  view = null; tilt = 0; $("tilt").value = 0;
+  const [W, H] = size(ink);
+  size(glCanvas);
+  paint(matrix(W, H), W, H, 0);
+  ink.getContext("2d").clearRect(0, 0, W, H);
 }
 
+const SAMPLE = "sample/madero.mp4";
 async function sample() {
   halt();
   const [info, bytes, poster] = await Promise.all([fetch("sample/sample.json").then(r => r.json()), fetch("sample/boxes.bin").then(r => r.arrayBuffer()),
     new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = "sample/poster.jpg"; })]);
   if (src?.own && !$("setup").hidden) return;        // the visitor was faster
-  src = { url: "sample/shibuya.mp4", name: "Sample: Shibuya Crossing, Tokyo. Your own video never leaves this device.", w: info.w, h: info.h, start: 0, duration: info.seconds, guessed: true };
+  say(intro);
+  src = { url: SAMPLE, w: info.w, h: info.h, start: 0, duration: info.seconds };
   const v = new Uint16Array(bytes);
   let o = 0;
   raw = { ...info, count: info.sizes.length, found: [], dense: new Map(info.dense.map(([n, rows, cols, step, people]) => [n, { rows, cols, step, people: people.map(p => p / 1000) }])) };
   raw.boxes = info.sizes.map(k => Array.from({ length: k }, () => { const b = [v[o] / 10, v[o + 1] / 10, v[o + 2] / 10, v[o + 3] / 10, v[o + 4] / 1000]; o += 5; return b; }));
   const tracker = new Tracker(raw.fps, SURE);
   raw.boxes.forEach((boxes, n) => { for (const r of tracker.update(boxes)) raw.found.push([n, ...r]); });
-  floorMap = new Floor(info.H, [info.w / 2, info.h * .8]);
-  video.removeAttribute("src");
-  shape(info.w, info.h);
+  floorMap = null;
   [pic.width, pic.height] = [poster.width, poster.height];
   pic.getContext("2d").drawImage(poster, 0, 0);
   defaults();
-  line = info.line; area = info.area; $("limit").value = info.limit;
-  handles();
-  at = info.posterFrame;
-  locateAll(false); pace();
+  at = still ? info.posterFrame : 0;
+  if (still) { tilt = 1; $("tilt").value = 1; }
+  locateAll(false); pace(); handles();
+  if (still) return;
+  video.muted = true;
+  video.src = SAMPLE;
+  video.preload = "auto";
+  await once(video, "canplay", 30000).catch(() => {});
+  if (src.url === SAMPLE && !busy) { playing = false; play(true); }
 }
 
 $("pick").onchange = e => { take(e.target.files[0]); e.target.value = ""; };
@@ -617,20 +694,28 @@ $("setup").onsubmit = async e => { e.preventDefault(); if (!busy) { await run(+$
 $("live").onclick = async () => {
   if (busy) return;
   clearWarning();
-  say("Loading the street crossing.");
-  try { src = await open(await whole("sample/crossing.mp4"), "Sample: a street crossing in Tyumen."); } catch { return warn("The sample video could not be loaded."); }
-  shape(src.w, src.h);
+  say("Loading the street.");
+  try {
+    const url = URL.createObjectURL(await (await fetch(SAMPLE)).blob());
+    src = await open(url, "street");
+  } catch { return warn("The sample could not be loaded."); }
   await run(0, 10); pace();
 };
 $("stop").onclick = () => { if (job) job.stop = true; say("Stopping."); };
-$("play").onclick = play;
-$("seek").oninput = e => show(Math.round(+e.target.value));
-$("swap").onclick = () => { line.reverse(); handles(); changed("line"); };
+$("play").onclick = () => play();
+$("seek").oninput = e => show(+e.target.value);
+$("tilt").oninput = e => { autoTilt = false; tilt = +e.target.value; draw(); };
+$("swap").onclick = () => { line.reverse(); changed("line"); };
 $("limit").oninput = () => changed("area");
 $("wide").oninput = $("deep").oninput = () => changed("ground");
-$("guess").onclick = () => { floorMap = null; src.guessed = false; if (raw?.count && !busy) locateAll(false); };
-$("floor").ontoggle = () => { if (raw && ground.length) { handles(); draw(); } };
-for (const id of ["showTrails", "showHeat", "showBlur"]) $(id).onchange = draw;
-new ResizeObserver(() => { draw(); drawCurve(); }).observe($("views"));
+for (const b of document.querySelectorAll("#tools button")) b.onclick = () => pick(b.dataset.tool);
+
+// dragging sideways across the street tips it up into the map
+let drag = null;
+ink.onpointerdown = e => { drag = { x: e.clientX, from: tilt }; autoTilt = false; ink.setPointerCapture(e.pointerId); };
+ink.onpointermove = e => { if (drag && ink.hasPointerCapture(e.pointerId)) { tilt = Math.min(1, Math.max(0, drag.from + (e.clientX - drag.x) / (ink.clientWidth * .5))); $("tilt").value = tilt; draw(); } };
+ink.onpointerup = ink.onpointercancel = () => { drag = null; };
+
+new ResizeObserver(() => { view = null; draw(); }).observe($("stage"));
 document.fonts.ready.then(draw);
-sample().catch(() => say("Choose a video to start. The sample could not be loaded."));
+sample().catch(() => say("Choose a video to start."));

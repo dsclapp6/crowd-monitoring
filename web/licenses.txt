@@ -3,11 +3,10 @@ Third-party parts of this site
   ort/                     ONNX Runtime Web, Microsoft, MIT
   models/density.onnx      ZIP-N crowd density model, Yiming Ma et al., MIT. Converted to ONNX and 16-bit weights.
   models/people.onnx       D-FINE small person detector, Yansong Peng et al., Apache-2.0. Converted to ONNX, people only, 16-bit weights.
-  overpass.woff2           Overpass typeface, SIL Open Font License 1.1. Cut down to the characters used here.
-  sample/                  Shibuya Crossing, Tokyo, Japan, by Basile Morin, CC BY-SA 4.0
-                           https://commons.wikimedia.org/wiki/File:Shibuya_Crossing,_Tokyo,_Japan_(video).webm
-                           Piedira pasejo en strato Respubliko (Tjumeno), by RG72, CC BY-SA 4.0
-                           https://commons.wikimedia.org/wiki/File:Piedira_pasejo_en_strato_Respubliko_(Tjumeno).webm
+  shoulders.woff2          Big Shoulders Display, The Big Shoulders Project Authors, SIL Open Font License 1.1. Latin letters only.
+  figtree.woff2            Figtree, The Figtree Project Authors, SIL Open Font License 1.1. Latin letters only.
+  sample/                  Cruce peatonal de Eje Central Lazaro Cardenas y Avenida Madero, Ciudad de Mexico, by ProtoplasmaKid, CC BY-SA 4.0
+                           https://commons.wikimedia.org/wiki/File:Cruce_peatonal_de_Eje_Central_L%C3%A1zaro_C%C3%A1rdenas_y_Avenida_Madero,_Ciudad_de_M%C3%A9xico.webm
                            Shortened, made smaller, heads blurred. These edited files carry the same license:
                            https://creativecommons.org/licenses/by-sa/4.0/
 
@@ -62,9 +61,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-==================== Overpass ====================
+==================== Big Shoulders Display and Figtree ====================
 
-Copyright 2021 The Overpass Project Authors (https://github.com/RedHatOfficial/Overpass)
+Copyright 2019 The Big Shoulders Project Authors (https://github.com/xotypeco/big_shoulders)
+Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

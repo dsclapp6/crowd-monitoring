@@ -41,7 +41,7 @@ The result is in `out/shibuya/`: the video, `replay.html` (pick a number and see
 | `selfcheck.py` | checks every rule on made-up tracks, in seconds |
 | `evaluate.py` | repeats the scores below; run `train_overhead.py` first |
 
-The website is the `web/` folder: plain files, nothing to build. `python export_web.py` makes its networks, `demo/sample.py` its sample clips, and `web_check.py` (needs Node.js) proves its JavaScript gives the same tracks and counts as the Python.
+The website is the `web/` folder: plain files, nothing to build. `python export_web.py` makes its networks, `demo/sample.py` its sample clip, and `web_check.py` (needs Node.js) proves its JavaScript gives the same tracks and counts as the Python.
 
 To use your own video, see [docs/your-own-video.md](docs/your-own-video.md).
 
@@ -74,7 +74,20 @@ Measured on public footage with published answers. IDF1 is a standard score for 
 
 Given the same boxes, the website's JavaScript and the Python agree on every track, count and estimate in four test videos. The difference is in finding people: the page uses a smaller network and looks at about 8 frames per second instead of every one.
 
-Eleven real street videos from Wikimedia Commons were run through the page, and one picture of each was counted by eye where that was possible. In seven of nine the page was close, never more than three people off. It fell clearly short in two (21 of about 34, 2 of about 5), both filmed with a moving camera, where small or shaded people were missed. The full list is on the page. The rule for switching from boxes to the estimate was set with some of these videos, so this is not a fully independent test.
+Eleven real street videos from Wikimedia Commons were run through the page, and one picture of each was counted by eye where that was possible. In seven of nine the page was close, never more than three people off. It fell clearly short in two (21 of about 34, 2 of about 5), both filmed with a moving camera, where small or shaded people were missed. The rule for switching from boxes to the estimate was set with some of these videos, so this is not a fully independent test.
+
+| Ten seconds of | By eye | The page |
+|---|---|---|
+| Crossing at dusk | about 18 | 20 |
+| Crossing in winter sun | about 16 | 19 |
+| Crossing with traffic | about 16 | 16 |
+| Quiet shopping street | 5 | 6 |
+| Market stall, upright phone video | about 16 | 14 |
+| Painter, close up | 1 | 1 |
+| Road at night, only buses | 0 | 0 |
+| Shaded square, moving camera | about 5 | 2 |
+| Office district, moving camera | about 34 | 21 |
+| Two packed streets | too many to count | about 84 and 100 |
 
 Tried in Chrome, Firefox and the engine Safari uses, on a Mac. **Not tested:** a real iPhone or Android phone, and Windows.
 
@@ -114,10 +127,10 @@ One detector found under 1% of the people when the camera looked straight down, 
 | [ZIP-N](https://arxiv.org/abs/2506.19955) crowd density model, Ma et al. | MIT |
 | [YuNet](https://github.com/opencv/opencv_zoo) face finder, used only for blurring | MIT |
 | [ONNX Runtime Web](https://github.com/microsoft/onnxruntime), runs the networks on the website | MIT |
-| [Overpass](https://github.com/RedHatOfficial/Overpass) typeface | OFL 1.1 |
+| [Big Shoulders Display](https://github.com/xotypeco/big_shoulders) and [Figtree](https://github.com/erikdkennedy/figtree) typefaces | OFL 1.1 |
 | PyTorch, OpenCV, NumPy, SciPy, timm | BSD, Apache-2.0 or MIT |
 | [TrackEval](https://github.com/JonathonLuiten/TrackEval) and [Trackers](https://github.com/roboflow/trackers), used only for scoring | MIT, Apache-2.0 |
 
-**Footage:** the demo uses [Shibuya Crossing, Tokyo, Japan](https://commons.wikimedia.org/wiki/File:Shibuya_Crossing,_Tokyo,_Japan_(video).webm) by Basile Morin, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), cut, blurred and drawn over. The website also uses [a crossing in Tyumen](https://commons.wikimedia.org/wiki/File:Piedira_pasejo_en_strato_Respubliko_(Tjumeno).webm) by RG72, CC BY-SA 4.0, cut and blurred. The files in `demo/`, `web/sample/` and `docs/steps.jpg` carry that same license. Tests use [MOTChallenge](https://motchallenge.net/data/MOT20/) videos (CC BY-NC-SA 3.0) and the ETH Walking Pedestrians set by Pellegrini and Ess (research data with no license text). Neither is included here; `get_data.py` fetches them from their owners.
+**Footage:** the demo uses [Shibuya Crossing, Tokyo, Japan](https://commons.wikimedia.org/wiki/File:Shibuya_Crossing,_Tokyo,_Japan_(video).webm) by Basile Morin, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), cut, blurred and drawn over. The website shows [a night crossing in Mexico City](https://commons.wikimedia.org/wiki/File:Cruce_peatonal_de_Eje_Central_L%C3%A1zaro_C%C3%A1rdenas_y_Avenida_Madero,_Ciudad_de_M%C3%A9xico.webm) by ProtoplasmaKid, CC BY-SA 4.0, cut and blurred. The files in `demo/`, `web/sample/` and `docs/steps.jpg` carry that same license. Tests use [MOTChallenge](https://motchallenge.net/data/MOT20/) videos (CC BY-NC-SA 3.0) and the ETH Walking Pedestrians set by Pellegrini and Ess (research data with no license text). Neither is included here; `get_data.py` fetches them from their owners.
 
 The code is under the [MIT license](LICENSE).

@@ -1,0 +1,8 @@
+{
+ "video": "data/demo/madero.webm",
+ "start": 2637,
+ "end": 3213,
+ "tile": 640,
+ "imgsz": 640,
+ "conf": 0.4
+}
