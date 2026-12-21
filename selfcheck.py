@@ -1,4 +1,4 @@
-"""Checks the settings, floor mapping, tracker, ID repair, face blur, density switch, counting and every alert on made-up tracks and pictures, including cases that must stay quiet.
+"""Checks the settings, floor mapping, tracker, ID repair, face blur, density switch, counting, joining cameras and every alert on made-up tracks and pictures, including cases that must stay quiet.
 These prove the rules do what they say. They say nothing about accuracy on real video; evaluate.py measures that."""
 import contextlib
 import io
@@ -13,6 +13,7 @@ import crowd
 import evaluate
 from analytics import Analyzer, Floor, stitch
 from detector import Detector, tiles
+from join import join
 from render import blur_heads, find_faces
 from tracker import Tracker
 
@@ -326,6 +327,52 @@ check("bottleneck: even walking has none", not play({i: walk(0, 10.5, 1.2, 0, i 
 cross = {**{i: walk(0, 10.5, 1.2, 0, i * 3.0) for i in range(16)}, **{i + 50: walk(10.5, 0, 0, 1.2, i * 3.0 + 1.5) for i in range(16)},
          **{i + 90: walk(0.5, 0.5, 0.85, 0.85, i * 3.0 + 0.7) for i in range(16)}}
 check("bottleneck: three streams crossing at normal speed is none", not play(cross).bottlenecks())
+
+# --- several cameras
+RNG = np.random.default_rng(0)
+RED, BLUE = np.eye(4)[0], np.eye(4)[1]
+
+
+def cameras(people, views, looks=None, noise=0.15, seconds=30, step=0.2):
+    """people: {name: place at t}. views: {camera: (x0, x1)}, the strip of floor it sees. Returns true and joined numbers."""
+    rows, truth, last = [], [], {}
+    for t in np.arange(0, seconds, step):
+        for name, place in people.items():
+            for c, (x0, x1) in views.items():
+                p = place(t)
+                if p is None or not x0 <= p[0] <= x1:
+                    continue
+                if (c, name) not in last or t - last[c, name][0] > 1:           # back in this view: a new track
+                    last[c, name] = [t, len(rows)]
+                last[c, name][0] = t
+                rows.append([c, last[c, name][1], t, *(np.array(p) + RNG.normal(0, noise, 2)), noise])
+                truth.append(name)
+    r = np.array(rows)
+    look = {(int(c), int(k)): looks[truth[int(k)]] for c, k in r[:, :2]} if looks else {}
+    return np.array(truth), join(r[:, 0].astype(int), r[:, 1].astype(int), r[:, 2], r[:, 3:5], r[:, 5], look), r
+
+
+def right(truth, got):
+    """Every person has one number, and every number one person."""
+    return len(set(zip(truth, got))) == len(set(truth)) == len(set(got))
+
+
+A, B, C = {1: (0, 11), 2: (9, 20)}, {1: (0, 8), 2: (12, 20)}, {1: (0, 8), 2: (6, 14), 3: (12, 20)}
+row = {i: walk(0, 2 + 2 * i, 1.0, 0, i) for i in range(5)}
+check("cameras: five people keep their numbers from one view to the next", right(*cameras(row, A)[:2]))
+check("cameras: numbers last through three views in a row", right(*cameras(row, C)[:2]))
+check("cameras: two people crossing in the overlap are not swapped", right(*cameras({1: walk(2, 5, 1.0, 0), 2: walk(18, 5.8, -1.0, 0)}, A)[:2]))
+check("cameras: a gap between the views is bridged", right(*cameras(row, B)[:2]))
+two = {1: walk(4, 5, 1.0, 0), 2: walk(4, 5.6, 1.0, 0)}
+swap = {1: lambda t: walk(4, 5, 1.0, 0)(t) if t < 6 else (4 + t, 5.6), 2: lambda t: walk(4, 5.6, 1.0, 0)(t) if t < 6 else (4 + t, 5)}
+check("cameras: clothing settles who is who after a gap", right(*cameras(swap, B, {1: RED, 2: BLUE})[:2]))
+check("cameras: different clothing is not joined across a gap", len(set(cameras({1: lambda t: (t, 5) if t < 8 else None, 2: lambda t: (t, 5) if t > 12 else None}, B, {1: RED, 2: BLUE})[1])) == 2)
+check("cameras: nobody crosses a gap faster than they can walk", len(set(cameras({1: lambda t: (t, 5) if t < 8 else None, 2: lambda t: (19, 5) if t > 9 else None}, B, {1: RED, 2: RED})[1])) == 2)
+check("cameras: two people in one view are never joined", len(set(cameras({1: lambda t: (5, 5), 2: lambda t: (5.2, 5)}, {1: (0, 20)})[1])) == 2)
+truth, got, r = cameras(row, A)
+mix = RNG.permutation(len(r))
+check("cameras: the order of the rows does not matter", (join(r[mix, 0].astype(int), r[mix, 1].astype(int), r[mix, 2], r[mix, 3:5], r[mix, 5], {}) == got[mix]).all())
+check("cameras: no sightings, no people", len(join(*[np.zeros(0)] * 3, np.zeros((0, 2)), np.zeros(0), {})) == 0)
 
 print(f"\n{check.failed} failed" if check.failed else "\nall checks passed")
 raise SystemExit(bool(check.failed))
