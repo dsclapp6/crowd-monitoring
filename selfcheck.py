@@ -382,6 +382,7 @@ check("cameras: clothing helps on average", np.mean([a - b for a, b in halls]) >
 cam, when, who = np.array([1, 1, 2, 2, 1, 3]), np.array([0., 1, 1.2, 2, 9, 9.5]), np.zeros(6, int)
 check("handovers: all kept when the number never changes", handovers(cam, when, who, np.ones(6, int)) == (3, 3))
 check("handovers: a new number in one camera costs the way in and the way out", handovers(cam, when, who, np.array([1, 1, 2, 2, 1, 1])) == (1, 3))
+check("handovers: only those across a blind gap when asked", handovers(cam, when, who, np.array([1, 1, 2, 2, 1, 1]), apart=1.0) == (0, 1))
 check("handovers: coming back to the same camera is none", handovers(np.ones(2, int), np.array([0., 9]), who[:2], np.array([1, 2])) == (0, 0))
 check("handovers: the made-up halls keep over 85%", handovers(r[:, 0].astype(int), r[:, 2], truth, join(r[:, 0].astype(int), r[:, 1].astype(int), r[:, 2], r[:, 3:5], r[:, 5], look))[0] > 0.85 * handovers(r[:, 0].astype(int), r[:, 2], truth, truth)[1])
 check("cameras: no sightings, no people", len(join(*[np.zeros(0)] * 3, np.zeros((0, 2)), np.zeros(0), {})) == 0)

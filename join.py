@@ -141,9 +141,10 @@ def agreement(truth, got):
     return n[linear_sum_assignment(-n)].sum() / len(truth)
 
 
-def handovers(cam, t, truth, got, rest=1.0):
+def handovers(cam, t, truth, got, rest=1.0, apart=-np.inf):
     """Every time a person turns up in a camera that had not seen them for `rest` seconds, while or after another camera did:
-    do they keep the number they had there? Returns how many were kept and how many there were."""
+    do they keep the number they had there? Returns how many were kept and how many there were.
+    apart: count only handovers after the person was out of every view for at least this many seconds."""
     kept = total = 0
     for p in np.unique(truth):
         r = np.flatnonzero(truth == p)
@@ -154,7 +155,7 @@ def handovers(cam, t, truth, got, rest=1.0):
             others = [o for o in seen if o != c]
             if t[k] - seen.get(c, -np.inf) > rest and others:
                 last = max(others, key=lambda o: (seen[o], o))
-                if seen[last] >= seen.get(c, -np.inf):          # otherwise they only came back to the same camera
+                if seen[last] >= seen.get(c, -np.inf) and t[k] - seen[last] >= apart:          # otherwise they only came back to the same camera
                     total += 1
                     kept += got[k] == before[last]
             seen[c], before[c] = t[k], got[k]
