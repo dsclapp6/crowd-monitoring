@@ -17,9 +17,11 @@ def load(folder):
     """The cameras by name, and what each one saw with its place on the floor."""
     cal = {s["id"]: s for s in json.loads((folder / "calibration.json").read_text())["sensors"]}
     files = sorted((folder / "found").glob("*.npz"))
-    raw = [np.load(f) for f in files]
+    raw = [dict(np.load(f)) for f in files]
+    for r in raw:                       # a camera that saw nobody still counts
+        r["rows"], r["joints"], r["looks"] = r["rows"].reshape(-1, 6), r["joints"].reshape(-1, 26, 3), r["looks"].reshape(-1, 3, 72)
     step, fps = int(raw[0]["step"]), float(raw[0]["fps"])
-    first = int(min(r["rows"][:, 0].min() for r in raw))
+    first = int(min(r["rows"][:, 0].min(initial=np.inf) for r in raw))
     names, views = [f.stem for f in files], []
     for n, r in zip(names, raw):
         rows = r["rows"]
@@ -36,7 +38,7 @@ def pieces(views, dt):
         one = np.flatnonzero(alone(v["k"], v["box"], v["joints"], v["conf"]))
         o = np.full(len(v["k"]), -1)
         o[one] = follow(*(v[q][one] for q in ("k", "box", "joints", "look", "xy", "C", "good")), dt) + new
-        new = max(new, o.max() + 1)
+        new = max(new, o.max(initial=-1) + 1)
         of.append(o)
     return of
 
@@ -73,11 +75,16 @@ def compare(folder, names, views, person, paths, first, step, fps):
     """Against the true positions: only people that at least one of these cameras shows."""
     truth = json.loads((folder / "ground_truth.json").read_text().replace("object_", "object ").replace("3d_location", "3d location")
                        .replace("2d_bounding_box_visible", "2d bounding box visible"))      # the two editions spell these differently
+    # scene 088 numbers its cameras from 0 in the truth and from 907 in the videos; checked by overlap, every camera has one clear match
+    called = {n: n for n in names}
+    if not any(n in o["2d bounding box visible"] for f in truth.values() for o in f for n in names):
+        base = min(int(s["id"][-4:]) for s in json.loads((folder / "calibration.json").read_text())["sensors"])
+        called = {n: f"Camera_{int(n[-4:]) - base:04d}" for n in names}
     rows, hand, hidden = [], [], []
-    last = max(v["k"].max() for v in views)
+    last = max(v["k"].max(initial=0) for v in views)
     for k in range(last + 1):
         for o in truth[str(first + k * step)]:
-            box = {n: o["2d bounding box visible"][n] for n in names if n in o["2d bounding box visible"]}
+            box = {n: o["2d bounding box visible"][called[n]] for n in names if called[n] in o["2d bounding box visible"]}
             if o["object type"] == "Person" and any(b[3] - b[1] >= 40 for b in box.values()):
                 rows.append((k, o["object id"], *o["3d location"][:2]))
             else:
