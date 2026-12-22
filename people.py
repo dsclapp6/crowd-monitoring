@@ -16,10 +16,12 @@ SIZE_ERR = 0.06                 # how much people's sizes differ, as a share
 PUSH = 1.5                      # m/s2, how suddenly people change their walk
 GATE = 16.0                     # squared distance in errors beyond which a sighting cannot be that person
 GAP, FAST, DRIFT = 25.0, 2.2, 0.55      # longest gap to link over, s; fastest walk, m/s; how wrong "kept walking" gets, m per s
-SAME, WEIGHT = 0.72, 14.0       # clothing likeness that says nothing either way, and how much it counts
-COLOR = 2.0                     # how much more it counts for whole pieces than for single sightings
-APART = 0.25                    # m, how far apart two cameras may keep putting the same person
-NEAR, ROOM = 8.0, 100.0         # m2 of floor for one person in the crowd, and for everyone who may turn up after a gap
+SAME, WEIGHT = 0.74, 14.0       # clothing likeness that says nothing either way, and how much it counts
+COLOR = 3.5                     # how much more it counts for whole pieces than for single sightings
+APART = 0.3                    # m, how far apart two cameras may keep putting the same person
+STEADY = 0.8                    # share of a spot's error that stays the same from moment to moment, so averaging does not remove it
+WAIT = 0.15                     # log-odds lost per second out of sight
+NEAR, ROOM = 20.0, 10.0         # m2 of floor for one person in the crowd, and for everyone who may turn up after a gap
 
 
 class Camera:
@@ -167,7 +169,10 @@ def smooth(k, xy, C, dt, push=PUSH):
         A = Vs[i] @ F.T @ np.linalg.inv(Vp[i + 1])
         X[i] = X[i] + A @ (X[i + 1] - Xp[i + 1])
         Vs[i] = Vs[i] + A @ (Vs[i + 1] - Vp[i + 1]) @ A.T
-    return ks, np.array(X), np.array(Vs)
+    Vs, had = np.array(Vs), np.flatnonzero(W.any((1, 2)))
+    near = had[np.abs(np.arange(len(ks))[:, None] - had).argmin(1)]
+    Vs[:, :2, :2] += STEADY * np.linalg.inv(W[near])        # a tall person is misplaced the same way every time
+    return ks, np.array(X), Vs
 
 
 def link(k, c, xy, C, good, look, piece, dt, cams):
@@ -218,7 +223,7 @@ def link(k, c, xy, C, good, look, piece, dt, cams):
             t = np.minimum(gap, 2.0)[..., None]             # nobody keeps to a straight line for long
             miss = (a[..., :2] + a[..., 2:] * t / 2) - (b[..., :2] - b[..., 2:] * t / 2)
             S = V[x, last[x]] + V[y, first[y]] + ((DRIFT * gap) ** 2 + 0.3 ** 2)[..., None] * same
-            s = chance(miss, S, ROOM)
+            s = chance(miss, S, ROOM) - WAIT * gap
             s[(gap > GAP) | (np.linalg.norm(a[..., :2] - b[..., :2], axis=-1) > FAST * gap + 1)] = -np.inf
             score[w] += s
         score[shown[others] @ shown[i] > 2] = -np.inf       # two sightings in one picture at one moment are two people
