@@ -11,10 +11,10 @@ from scipy.optimize import linear_sum_assignment
 SEEN = 0.35                     # how sure the pose model must be of a joint
 BODY = [((17,), 1.82), ((3, 4), 1.67), ((18,), 1.55), ((5, 6), 1.46), ((11, 12), 0.89), ((13, 14), 0.52), ((15, 16), 0.14)]
 #        top of head     ears           neck           shoulders      hips             knees           ankles: joints, m above the floor
+BONES = [0, 5, 6, 7, 8, 11, 12, 13, 14, 15, 16, 17, 18]       # joints that tell two poses apart
 SIZE_ERR = 0.06                 # how much people's sizes differ, as a share
 PUSH = 1.5                      # m/s2, how suddenly people change their walk
 GATE = 16.0                     # squared distance in errors beyond which a sighting cannot be that person
-KEEP = 1.5                      # s without a sighting before a track is put down; linking may pick it up again
 GAP, FAST, DRIFT = 25.0, 2.2, 0.55      # longest gap to link over, s; fastest walk, m/s; how wrong "kept walking" gets, m per s
 SAME, WEIGHT = 0.72, 14.0       # clothing likeness that says nothing either way, and how much it counts
 
@@ -64,94 +64,68 @@ class Camera:
 
 
 def likeness(a, b):
-    """How alike two sets of clothing colors are, 0 to 1, over the body parts seen in both; None if there are none."""
+    """How alike two sets of clothing colors are, 0 to 1, over the body parts seen in both; nan if there are none.
+    Works on many at once: a and b are ... x parts x colors."""
     both = (a.sum(-1) > 0.5) & (b.sum(-1) > 0.5)
-    return float(np.sqrt(a * b).sum(-1)[both].mean()) if both.any() else None
+    n = both.sum(-1)
+    return np.where(n, (np.sqrt(a * b).sum(-1) * both).sum(-1) / np.maximum(n, 1), np.nan)
 
 
 def colors_say(a, b, most=6.0):
     """The same as a score: above 0 speaks for one person, below 0 for two."""
-    v = None if a is None or b is None else likeness(a, b)
-    return 0.0 if v is None else float(np.clip(WEIGHT * (v - SAME), -most, most * 0.5))
+    return np.nan_to_num(np.clip(WEIGHT * (likeness(a, b) - SAME), -most, most * 0.5))
 
 
-class Person:
-    def __init__(self, n, k, xy, C):
-        self.n, self.x, self.V = n, np.r_[xy, 0, 0], np.diag([0, 0, 1.0, 1.0])
-        self.V[:2, :2] = C
-        self.last, self.seen, self.hits, self.look = k, {}, 0, np.zeros((3, 72))
-
-    def predict(self, dt):
-        F = np.eye(4)
-        F[0, 2] = F[1, 3] = dt
-        G = np.r_[np.eye(2) * dt * dt / 2, np.eye(2) * dt]
-        self.x, self.V = F @ self.x, F @ self.V @ F.T + G @ G.T * PUSH ** 2
-
-    def take(self, k, c, box, xy, C, usable, look):
-        if usable:
-            K = self.V[:, :2] @ np.linalg.inv(self.V[:2, :2] + C)
-            self.x = self.x + K @ (xy - self.x[:2])
-            self.V = self.V - K @ self.V[:2]
-        head, vel = np.r_[(box[0] + box[2]) / 2, box[1]], np.zeros(2)
-        if c in self.seen and k - self.seen[c][0] <= 5:
-            k0, h0, v0, _ = self.seen[c]
-            vel = 0.6 * v0 + 0.4 * (head - h0) / (k - k0)
-        self.seen[c], self.last, self.hits = (k, head, vel, box), k, self.hits + 1
-        for i in np.flatnonzero(look.sum(-1) > 0.5):
-            self.look[i] = look[i] if self.look[i].sum() < 0.5 else 0.93 * self.look[i] + 0.07 * look[i]
+def alone(k, box, joints, conf):
+    """The finder sometimes draws one person twice. Keeps the surer of two boxes whose joints are in the same places."""
+    keep = np.ones(len(k), bool)
+    for m in np.split(np.arange(len(k)), np.flatnonzero(np.diff(k)) + 1):
+        for a in range(len(m)):
+            for b in range(a + 1, len(m)):
+                i, j = m[a], m[b]
+                near = np.linalg.norm(joints[i, BONES, :2] - joints[j, BONES, :2], axis=1) < 0.04 * (box[i, 3] - box[i, 1])
+                if keep[i] and keep[j] and near.mean() > 0.6:
+                    keep[i if conf[i] < conf[j] else j] = False
+    return keep
 
 
-def follow(views, moments, dt, sure=0.5):
-    """views: per camera a dict of k (moment), box, xy, C, good, look with one row per sighting.
-    Returns per camera the track number of every row, -1 for none."""
-    live, new = [], 0
-    out = [np.full(len(v["k"]), -1) for v in views]
-    for k in range(moments):
-        for p in live:
-            p.predict(dt)
-        live = [p for p in live if (k - p.last) * dt <= (KEEP if p.hits > 5 else 0.4)]
-        # the camera that places people best goes first
-        rows = [np.flatnonzero(v["k"] == k) for v in views]
-        order = sorted(range(len(views)), key=lambda c: np.median(np.trace(views[c]["C"][rows[c]], axis1=1, axis2=2)) if len(rows[c]) else 9e9)
-        for c in order:
-            v, r = views[c], rows[c]
-            if not len(r):
-                continue
-            box, xy, C, good = v["box"][r], v["xy"][r], v["C"][r], v["good"][r]
-            head = np.c_[(box[:, 0] + box[:, 2]) / 2, box[:, 1]]
-            high = box[:, 3] - box[:, 1]
-            cost = np.full((len(live), len(r)), 1e3)
-            for i, p in enumerate(live):
-                S = p.V[:2, :2] + C
-                d = xy - p.x[:2]
-                m = np.einsum("ij,ijk,ik->i", d, np.linalg.inv(S), d)
-                floor = np.where(good, m + np.log(np.linalg.det(S) + 1e-3), 6.0)
-                fits = good & (m < GATE)
-                if c in p.seen and (k - p.seen[c][0]) * dt <= 0.6:      # just seen in this picture: the head moves on smoothly
-                    k0, h0, vel, was = p.seen[c]
-                    w = np.maximum(was[2] - was[0], was[3] * 0 + (was[2] - was[0]))
-                    q = ((head - h0 - vel * (k - k0)) ** 2).sum(1) / (w * (0.15 + 0.06 * (k - k0))) ** 2
-                    e = np.where(good, np.minimum(floor, 14), 6.0) * 0.4 + q - 4
-                    fits = q < 9
-                else:
-                    e = floor
-                e = e - np.array([colors_say(p.look, l, 5) for l in v["look"][r]])
-                cost[i] = np.where(fits, e, 1e3)
-            used = set()
-            for i, j in zip(*linear_sum_assignment(cost)):
-                if cost[i, j] < 1e3:
-                    used.add(j)
-                    p, S = live[i], live[i].V[:2, :2] + C[j]
-                    d = xy[j] - p.x[:2]
-                    p.take(k, c, box[j], xy[j], C[j], good[j] and d @ np.linalg.inv(S) @ d < GATE, v["look"][r[j]])
-                    out[c][r[j]] = p.n
-            for j in np.argsort(-high):
-                if j in used or not good[j] or v["conf"][r[j]] < sure:
-                    continue
-                live.append(Person(new, k, xy[j], C[j]))
-                live[-1].take(k, c, box[j], xy[j], C[j], False, v["look"][r[j]])
-                out[c][r[j]] = new
+def follow(k, box, joints, look, xy, C, good, dt, gap=0.6):
+    """One camera: ties sightings to short pieces of track, and rather stops a piece than risk mixing two people.
+    Returns the piece of every sighting."""
+    out, live, new = np.full(len(k), -1), [], 0
+    high = box[:, 3] - box[:, 1]
+    for now, r in zip(np.unique(k), np.split(np.arange(len(k)), np.flatnonzero(np.diff(k)) + 1)):
+        live = [p for p in live if (now - p["k"]) * dt <= gap]
+        cost = np.full((len(live), len(r)), 1e3)
+        for i, p in enumerate(live):
+            n, j = now - p["k"], p["row"]
+            both = (joints[r][:, BONES, 2] > SEEN) & (joints[j, BONES, 2] > SEEN)
+            d = np.linalg.norm(joints[r][:, BONES, :2] - joints[j, BONES, :2] - p["speed"] * n, axis=2)
+            d = np.where(both.sum(1) >= 4, (d * both).sum(1) / np.maximum(both.sum(1), 1), np.inf) / np.maximum(high[r], high[j])
+            step = xy[r] - xy[j]
+            S = C[r] + C[j] + (1.5 * n * dt + 0.1) ** 2 * np.eye(2)
+            m = np.einsum("ij,ijk,ik->i", step, np.linalg.inv(S), step) * (good[r] & good[j])
+            say = colors_say(p["look"], look[r])
+            e = (d / (0.05 + 0.025 * n)) ** 2 + 0.5 * m - say
+            cost[i] = np.where((d < 0.12 + 0.05 * n) & (m < GATE) & (say > -4), e, 1e3)
+        pairs = {}
+        for i, j in zip(*linear_sum_assignment(cost)):
+            others = np.r_[np.delete(cost[i], j), np.delete(cost[:, j], i)]
+            if cost[i, j] < 9 and (not len(others) or others.min() > cost[i, j] + 2.5):      # a close second means: do not guess
+                pairs[j] = i
+        for j, row in enumerate(r):
+            if j in pairs:
+                p = live[pairs[j]]
+                n = now - p["k"]
+                both = (joints[row, BONES, 2] > SEEN) & (joints[p["row"], BONES, 2] > SEEN)
+                p["speed"] = 0.5 * p["speed"] + 0.5 * np.median(joints[row, BONES, :2][both] - joints[p["row"], BONES, :2][both], axis=0) / n
+            else:
+                p = dict(id=new, speed=np.zeros(2), look=np.zeros((3, 72)))
+                live.append(p)
                 new += 1
+            p["k"], p["row"], out[row] = now, row, p["id"]
+            for i in np.flatnonzero(look[row].sum(-1) > 0.5):
+                p["look"][i] = look[row][i] if p["look"][i].sum() < 0.5 else 0.85 * p["look"][i] + 0.15 * look[row][i]
     return out
 
 

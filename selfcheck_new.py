@@ -53,7 +53,7 @@ for c in cams:
                 ids.append(p)
     k, box, look, j = map(np.array, zip(*rows))
     xy, C, good, _ = c.place(j)
-    views.append(dict(k=k, box=box, conf=np.full(len(k), 0.9), look=look, xy=xy, C=C, good=good))
+    views.append(dict(k=k, box=box, conf=np.full(len(k), 0.9), look=look, joints=j, xy=xy, C=C, good=good))
     who.append(np.array(ids))
 person, paths = track(views, dt)
 assert len(paths) == 6, len(paths)

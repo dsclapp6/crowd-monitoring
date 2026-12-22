@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
-from people import Camera, Piece, follow, link, smooth
+from people import Camera, Piece, alone, follow, link, smooth
 from score import handovers, score
 
 
@@ -30,12 +30,17 @@ def load(folder):
 
 def track(views, dt, least=2.0):
     """Returns the person of every row per camera (-1 for none), and per person their moments and floor path."""
-    moments = max(v["k"].max() for v in views) + 1
-    of = follow(views, moments, dt)
+    of, new = [], 0
+    for v in views:
+        one = np.flatnonzero(alone(v["k"], v["box"], v["joints"], v["conf"]))
+        o = np.full(len(v["k"]), -1)
+        o[one] = follow(*(v[q][one] for q in ("k", "box", "joints", "look", "xy", "C", "good")), dt) + new
+        new = max(new, o.max() + 1)
+        of.append(o)
     c = np.concatenate([np.full(len(o), i) for i, o in enumerate(of)])
     n = np.concatenate(of)
     f = {q: np.concatenate([v[q] for v in views]) for q in ("k", "xy", "C", "good", "look")}
-    ids = [i for i in np.unique(n[n >= 0]) if (n == i).sum() >= 4 and f["good"][n == i].any()]
+    ids = [i for i in np.unique(n[n >= 0]) if (n == i).sum() >= 3 and f["good"][n == i].any()]
     group = link([Piece(f["k"][n == i], c[n == i], f["xy"][n == i], f["C"][n == i], f["good"][n == i], f["look"][n == i], dt) for i in ids], dt)
     person, paths = np.full(len(n), -1), []
     for g in np.unique(group):
