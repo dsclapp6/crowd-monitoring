@@ -1,0 +1,105 @@
+"""Turns what find.py saw into one path per person across all cameras, and scores it if the true positions are known.
+
+  python track.py data/hospital      -> data/hospital/tracks.npz"""
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+from scipy.optimize import linear_sum_assignment
+
+from people import Camera, Piece, follow, link, smooth
+from score import handovers, score
+
+
+def load(folder):
+    """The cameras by name, and what each one saw with its place on the floor."""
+    cal = {s["id"]: s for s in json.loads((folder / "calibration.json").read_text())["sensors"]}
+    files = sorted((folder / "found").glob("*.npz"))
+    raw = [np.load(f) for f in files]
+    step, fps = int(raw[0]["step"]), float(raw[0]["fps"])
+    first = int(min(r["rows"][:, 0].min() for r in raw))
+    names, views = [f.stem for f in files], []
+    for n, r in zip(names, raw):
+        rows = r["rows"]
+        xy, C, good, _ = Camera(cal[n]["cameraMatrix"]).place(r["joints"])
+        views.append(dict(k=((rows[:, 0] - first) // step).astype(int), box=rows[:, 1:5], conf=rows[:, 5],
+                          xy=xy, C=C, good=good, look=r["looks"].astype(float), joints=r["joints"]))
+    return names, views, first, step, fps
+
+
+def track(views, dt, least=2.0):
+    """Returns the person of every row per camera (-1 for none), and per person their moments and floor path."""
+    moments = max(v["k"].max() for v in views) + 1
+    of = follow(views, moments, dt)
+    c = np.concatenate([np.full(len(o), i) for i, o in enumerate(of)])
+    n = np.concatenate(of)
+    f = {q: np.concatenate([v[q] for v in views]) for q in ("k", "xy", "C", "good", "look")}
+    ids = [i for i in np.unique(n[n >= 0]) if (n == i).sum() >= 4 and f["good"][n == i].any()]
+    group = link([Piece(f["k"][n == i], c[n == i], f["xy"][n == i], f["C"][n == i], f["good"][n == i], f["look"][n == i], dt) for i in ids], dt)
+    person, paths = np.full(len(n), -1), []
+    for g in np.unique(group):
+        r = np.isin(n, [i for i, h in zip(ids, group) if h == g])
+        u = r & f["good"]
+        if len(np.unique(f["k"][r])) * dt < least:          # seen too briefly to be told from a mistake
+            continue
+        person[r] = len(paths)
+        k, X, _ = smooth(f["k"][u], f["xy"][u], f["C"][u], dt)
+        seen = np.unique(f["k"][r])
+        near = np.abs(k - seen[np.searchsorted(seen, k).clip(0, len(seen) - 1)]) * dt
+        before = np.abs(k - seen[(np.searchsorted(seen, k, "right") - 1).clip(0)]) * dt
+        paths.append((k, X[:, :2], near + before))          # last: how long the gap is that this moment lies in, 0 if seen
+    return np.split(person, np.cumsum([len(o) for o in of])[:-1]), paths
+
+
+def compare(folder, names, views, person, paths, first, step, fps):
+    """Against the true positions: only people that at least one of these cameras shows."""
+    truth = json.loads((folder / "ground_truth.json").read_text().replace("object_", "object ").replace("3d_location", "3d location")
+                       .replace("2d_bounding_box_visible", "2d bounding box visible"))      # the two editions spell these differently
+    rows, hand = [], []
+    last = max(v["k"].max() for v in views)
+    for k in range(last + 1):
+        for o in truth[str(first + k * step)]:
+            box = {n: o["2d bounding box visible"][n] for n in names if n in o["2d bounding box visible"]}
+            if o["object type"] == "Person" and any(b[3] - b[1] >= 40 for b in box.values()):
+                rows.append((k, o["object id"], *o["3d location"][:2]))
+            hand += [(k, i, o["object id"], *box[n]) for i, n in enumerate(names) if n in box]
+    truth, hand = np.array(rows), np.array(hand)
+    found = np.array([(k, i, *p) for i, (ks, xy, gap) in enumerate(paths) for k, p, g in zip(ks, xy, gap) if g * step / fps <= 1])
+    out = score(truth, found)
+    # per camera: which true person is each box? Their numbers are then followed from camera to camera
+    cam, t, who, got = [], [], [], []
+    for i, v in enumerate(views):
+        for k in range(last + 1):
+            a, b = hand[(hand[:, 0] == k) & (hand[:, 1] == i)], np.flatnonzero((v["k"] == k) & (person[i] >= 0))
+            if not len(a) or not len(b):
+                continue
+            q, p = a[:, None, 3:7], v["box"][b][None]
+            wh = (np.minimum(q[..., 2:], p[..., 2:]) - np.maximum(q[..., :2], p[..., :2])).clip(0).prod(-1)
+            over = wh / ((q[..., 2:] - q[..., :2]).prod(-1) + (p[..., 2:] - p[..., :2]).prod(-1) - wh)
+            for x, y in zip(*linear_sum_assignment(-over)):
+                if over[x, y] > 0.4:
+                    cam.append(i), t.append(k * step / fps), who.append(a[x, 2]), got.append(person[i][b[y]])
+    cam, t, who, got = map(np.array, (cam, t, who, got))
+    out["handovers"] = handovers(cam, t, who, got)
+    out["handovers after a gap"] = handovers(cam, t, who, got, apart=2.0)
+    out["people"], out["numbers"] = len(np.unique(truth[:, 1])), len(paths)
+    return out, truth
+
+
+def main(folder):
+    folder = Path(folder)
+    names, views, first, step, fps = load(folder)
+    person, paths = track(views, step / fps)
+    np.savez_compressed(folder / "tracks.npz", names=names, first=first, step=step, fps=fps, **{f"person_{n}": p for n, p in zip(names, person)},
+                        path=np.concatenate([np.c_[np.full(len(k), i), k, xy, g] for i, (k, xy, g) in enumerate(paths)]))
+    print(f"{len(paths)} people in {len(names)} cameras")
+    if (folder / "ground_truth.json").exists():
+        result, _ = compare(folder, names, views, person, paths, first, step, fps)
+        for k, v in result.items():
+            print(f"  {k}: {v:.3f}" if isinstance(v, float) else f"  {k}: {v}")
+        (folder / "score.json").write_text(json.dumps({k: v if isinstance(v, (tuple, list)) else round(float(v), 4) for k, v in result.items()}, indent=1))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

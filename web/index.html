@@ -3,71 +3,69 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Watch a crowd flow</title>
-<meta name="description" content="Drop in a street video and see everyone in it as a trail of light, from the street or from above.">
-<meta name="theme-color" content="#141015">
-<meta property="og:title" content="Watch a crowd flow">
-<meta property="og:description" content="Everyone in a street video as a trail of light, from the street or from above.">
-<meta property="og:image" content="https://crowd.darioushclapp.com/sample/poster.jpg">
-<link rel="canonical" href="https://crowd.darioushclapp.com/">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="preload" href="shoulders.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="figtree.woff2" as="font" type="font/woff2" crossorigin>
+<title>Crowd Monitoring: one path per person across six cameras</title>
+<meta name="description" content="Follows everyone in a building across several cameras and shows them on one floor plan, each with one number.">
+<link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="site.css">
 <script type="module" src="app.js"></script>
 </head>
 <body>
-<main id="stage">
-  <canvas id="gl" aria-hidden="true"></canvas>
-  <canvas id="ink" role="img" aria-label="The street, with a trail of light behind each person"></canvas>
-  <video id="video" playsinline muted preload="none" tabindex="-1" aria-hidden="true"></video>
-  <div id="handles"></div>
-  <div id="bar" hidden role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100"><i></i></div>
-
-  <div id="ui">
-    <nav id="tools" aria-label="Tools">
-      <button type="button" data-tool="line" aria-pressed="false">Line</button>
-      <button type="button" data-tool="area" aria-pressed="false">Area</button>
-      <button type="button" data-tool="alert" aria-pressed="false">Alert</button>
-      <button type="button" data-tool="floor" aria-pressed="false">Floor</button>
-    </nav>
-    <div id="panel" hidden>
-      <div data-for="line"><p class="read"><span id="in">0</span> in, <span id="out">0</span> out</p><button type="button" class="quiet" id="swap">Swap sides</button></div>
-      <div data-for="area"><p class="read"><span id="inside">0</span> inside</p><p id="areaNote"></p></div>
-      <div data-for="alert"><label class="read">Too full above <input type="number" id="limit" min="1" max="9999" value="20" inputmode="numeric"></label><p id="alerts" aria-live="polite"></p></div>
-      <div data-for="floor"><p>Drag the corners onto a rectangle you know.</p><label><input type="number" id="wide" min="0.5" max="200" step="0.1" value="5" inputmode="decimal"> m wide</label> <label><input type="number" id="deep" min="0.5" max="200" step="0.1" value="5" inputmode="decimal"> m deep</label></div>
-    </div>
-
-    <header id="intro">
-      <h1>Watch a crowd flow.</h1>
-      <p id="say" role="status">Drop in a street video and follow everyone in it.</p>
-      <form id="setup" hidden>
-        <label>From <output id="startText">0 s</output><input type="range" id="start" min="0" max="0" step="0.1" value="0"></label>
-        <label>For <select id="length"><option value="10">10 s</option><option value="20" selected>20 s</option><option value="40">40 s</option></select></label>
-        <button class="main" id="run">Find people</button>
-      </form>
-      <div id="acts">
-        <label class="button main"><input type="file" id="pick" accept="video/*,.mp4,.mov,.m4v,.webm"><span>Use your video</span></label>
-        <button type="button" class="quiet" id="live">Count this street</button>
-        <button type="button" class="quiet" id="stop" hidden>Stop</button>
-      </div>
-    </header>
-
-    <p id="count"><output id="now">0</output><span>people in view</span></p>
-
-    <div id="time">
-      <button type="button" id="play" aria-label="Pause"><svg viewBox="0 0 20 20" aria-hidden="true"><path id="playIcon" d="M4 3h4v14H4zM12 3h4v14h-4z"/></svg></button>
-      <input type="range" id="seek" min="0" max="1" step="any" value="0" aria-label="Time in the video">
-      <label id="view"><span>Street</span><input type="range" id="tilt" min="0" max="1" step="0.01" value="0" aria-label="From the street to the map"><span>Map</span></label>
-    </div>
+<header class="bar"><div class="wrap">
+  <a class="name" href="#top">Crowd Monitoring</a>
+  <a href="#demo">Demo</a><a href="#built">How it's built</a><a href="#uses">Uses</a><a href="#results">Results</a>
+  <a href="https://github.com/dsclapp6/crowd-monitoring">Code</a>
+</div></header>
+<main id="top">
+  <div class="wrap intro">
+    <h1>Crowd Monitoring</h1>
+    <p>Six cameras each see part of a building. This works out who is who across all of them and follows every person on one floor plan. Click anyone, in a camera or on the plan, to follow them.</p>
   </div>
+  <section id="demo" class="wrap" aria-label="Demo">
+    <ul class="clips" id="clips" aria-label="Scenes"></ul>
+    <div class="stage">
+      <video id="video" aria-hidden="true" tabindex="-1"></video>
+      <canvas class="over" id="over" role="img" aria-label="Six camera pictures around a floor plan. Everyone has the same number and color in every camera and on the plan. The buttons below choose a person."></canvas>
+      <div class="wait" id="wait" role="status">Loading</div>
+    </div>
+    <div class="who">
+      <h2><i></i><span id="person" aria-live="polite">Person</span></h2>
+      <p><span id="count"></span> <span id="where"></span></p>
+      <button class="btn" type="button" id="before">Previous person</button>
+      <button class="btn" type="button" id="after">Next person</button>
+      <button class="btn main" type="button" id="next">Next hand-over</button>
+    </div>
+    <div class="lanes" id="lanes"></div>
+    <div class="controls" id="controls"></div>
+    <p class="note"><span id="note"></span> Everything drawn here was computed in advance by the code in the repository.</p>
+  </section>
+  <section id="built" class="wrap">
+    <h2>How it's built</h2>
+    <ol class="steps">
+      <li><img src="steps/find.jpg" alt="A camera picture with boxes and joints drawn on the people" width="640" height="400" loading="lazy"><h3>Find people and their joints</h3><p>Two ready-made neural networks look at every camera ten times a second. D-FINE draws a box around each person, and RTMPose marks the head, shoulders, hips, knees and ankles.</p></li>
+      <li><img src="steps/place.jpg" alt="The floor plan with an uncertain area around every sighting" width="640" height="400" loading="lazy"><h3>Place them on the floor</h3><p>My code fits an upright body to the joints in view. That gives a spot on the floor, and how wrong it may be, even when a counter hides the legs.</p></li>
+      <li><img src="steps/follow.jpg" alt="The floor plan with the pieces of paths in different colors" width="640" height="400" loading="lazy"><h3>Follow them with all cameras at once</h3><p>Sightings from every camera go to the same set of people on the plan. Two cameras that see one person agree on the spot, so that person has one number from the start.</p></li>
+      <li><img src="steps/link.jpg" alt="The floor plan with whole paths, one color per person" width="640" height="400" loading="lazy"><h3>Join the pieces</h3><p>When someone was out of sight, my code compares walking speed, direction and clothing colors over the whole recording, joins the pieces that fit, and smooths each path.</p></li>
+    </ol>
+    <p>The tracking is written in Python with NumPy and SciPy, and the page is plain JavaScript. The position and direction of each camera come with the recordings. No faces are recognized, and nobody is matched between recordings.</p>
+  </section>
+  <section id="uses" class="wrap">
+    <h2>What it's for</h2>
+    <div class="uses">
+      <div><h3>Airports and stations</h3><p>Measure how long people take from the door to the gate, and where they get stuck. It would need the exact position of every camera first.</p></div>
+      <div><h3>Hospitals</h3><p>See how staff and visitors move through a ward, to plan rooms and signs.</p></div>
+      <div><h3>Shops and museums</h3><p>Count visitors once each, although several cameras see them, and see the routes they choose.</p></div>
+      <div><h3>Evacuation</h3><p>Know how many people are still in which part of a building. Safety use would need live processing and far more testing.</p></div>
+    </div>
+  </section>
+  <section id="results" class="wrap">
+    <h2>How well it works</h2>
+    <!--results-->
+  </section>
 </main>
-
-<footer>
-  <a href="https://github.com/dsclapp6/crowd-monitoring">GitHub</a>
-  <a href="about.html">About</a>
-  <a href="https://darioushclapp.com">darioushclapp.com</a>
-</footer>
-<noscript>This page runs in your browser and needs JavaScript.</noscript>
+<footer><div class="wrap">
+  <nav><a href="https://darioushclapp.com">darioushclapp.com</a><a href="https://github.com/dsclapp6/crowd-monitoring">Code on GitHub</a><a href="licenses.txt">Licenses</a></nav>
+  <p>Footage, camera positions and hospital plan: <a href="https://huggingface.co/datasets/nvidia/PhysicalAI-SmartSpaces">PhysicalAI-SmartSpaces</a> by NVIDIA, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. The recordings are shortened, made smaller and shown side by side, and faces of real people are blurred.</p>
+</div></footer>
 </body>
 </html>
