@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
-from people import Camera, Piece, alone, follow, link, smooth
+from people import Camera, alone, follow, link, smooth
 from score import handovers, score
 
 
@@ -28,8 +28,8 @@ def load(folder):
     return names, views, first, step, fps
 
 
-def track(views, dt, least=2.0):
-    """Returns the person of every row per camera (-1 for none), and per person their moments and floor path."""
+def pieces(views, dt):
+    """The short piece of track that every sighting belongs to, numbered through all cameras; -1 for a person drawn twice."""
     of, new = [], 0
     for v in views:
         one = np.flatnonzero(alone(v["k"], v["box"], v["joints"], v["conf"]))
@@ -37,14 +37,24 @@ def track(views, dt, least=2.0):
         o[one] = follow(*(v[q][one] for q in ("k", "box", "joints", "look", "xy", "C", "good")), dt) + new
         new = max(new, o.max() + 1)
         of.append(o)
+    return of
+
+
+def track(views, dt, least=2.0, of=None):
+    """Returns the person of every row per camera (-1 for none), and per person their moments and floor path."""
+    of = of or pieces(views, dt)
     c = np.concatenate([np.full(len(o), i) for i, o in enumerate(of)])
     n = np.concatenate(of)
     f = {q: np.concatenate([v[q] for v in views]) for q in ("k", "xy", "C", "good", "look")}
-    ids = [i for i in np.unique(n[n >= 0]) if (n == i).sum() >= 3 and f["good"][n == i].any()]
-    group = link([Piece(f["k"][n == i], c[n == i], f["xy"][n == i], f["C"][n == i], f["good"][n == i], f["look"][n == i], dt) for i in ids], dt)
+    size, usable = np.bincount(n[n >= 0]), np.bincount(n[n >= 0], f["good"][n >= 0])
+    ids = np.flatnonzero((size >= 4) & (usable >= 2))
+    number = np.full(len(size), -1)
+    number[ids] = np.arange(len(ids))
+    r = np.flatnonzero((n >= 0) & (number[n] >= 0))
+    group = link(f["k"][r], c[r], *(f[q][r] for q in ("xy", "C", "good", "look")), number[n[r]], dt, len(views))
     person, paths = np.full(len(n), -1), []
     for g in np.unique(group):
-        r = np.isin(n, [i for i, h in zip(ids, group) if h == g])
+        r = np.isin(n, ids[group == g])
         u = r & f["good"]
         if len(np.unique(f["k"][r])) * dt < least:          # seen too briefly to be told from a mistake
             continue
@@ -61,17 +71,25 @@ def compare(folder, names, views, person, paths, first, step, fps):
     """Against the true positions: only people that at least one of these cameras shows."""
     truth = json.loads((folder / "ground_truth.json").read_text().replace("object_", "object ").replace("3d_location", "3d location")
                        .replace("2d_bounding_box_visible", "2d bounding box visible"))      # the two editions spell these differently
-    rows, hand = [], []
+    rows, hand, hidden = [], [], []
     last = max(v["k"].max() for v in views)
     for k in range(last + 1):
         for o in truth[str(first + k * step)]:
             box = {n: o["2d bounding box visible"][n] for n in names if n in o["2d bounding box visible"]}
             if o["object type"] == "Person" and any(b[3] - b[1] >= 40 for b in box.values()):
                 rows.append((k, o["object id"], *o["3d location"][:2]))
+            else:
+                hidden.append((k, *o["3d location"][:2]))
             hand += [(k, i, o["object id"], *box[n]) for i, n in enumerate(names) if n in box]
     truth, hand = np.array(rows), np.array(hand)
     found = np.array([(k, i, *p) for i, (ks, xy, gap) in enumerate(paths) for k, p, g in zip(ks, xy, gap) if g * step / fps <= 1])
-    out = score(truth, found)
+    # half-hidden people are often missing from the truth's visible boxes. A path that is right about one is neither right nor wrong
+    hidden, keep = np.array(hidden), np.ones(len(found), bool)
+    for k in np.unique(found[:, 0]):
+        f, a, b = np.flatnonzero(found[:, 0] == k), truth[truth[:, 0] == k, 2:], hidden[hidden[:, 0] == k, 1:]
+        near = lambda q: np.linalg.norm(found[f, None, 2:] - q[None], axis=2).min(1, initial=np.inf)
+        keep[f] = (near(a) < 1) | (near(b) >= 1)
+    out = score(truth, found[keep])
     # per camera: which true person is each box? Their numbers are then followed from camera to camera
     cam, t, who, got = [], [], [], []
     for i, v in enumerate(views):

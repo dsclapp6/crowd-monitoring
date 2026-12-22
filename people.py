@@ -17,6 +17,9 @@ PUSH = 1.5                      # m/s2, how suddenly people change their walk
 GATE = 16.0                     # squared distance in errors beyond which a sighting cannot be that person
 GAP, FAST, DRIFT = 25.0, 2.2, 0.55      # longest gap to link over, s; fastest walk, m/s; how wrong "kept walking" gets, m per s
 SAME, WEIGHT = 0.72, 14.0       # clothing likeness that says nothing either way, and how much it counts
+COLOR = 2.0                     # how much more it counts for whole pieces than for single sightings
+APART = 0.25                    # m, how far apart two cameras may keep putting the same person
+NEAR, ROOM = 8.0, 100.0         # m2 of floor for one person in the crowd, and for everyone who may turn up after a gap
 
 
 class Camera:
@@ -108,11 +111,13 @@ def follow(k, box, joints, look, xy, C, good, dt, gap=0.6):
             say = colors_say(p["look"], look[r])
             e = (d / (0.05 + 0.025 * n)) ** 2 + 0.5 * m - say
             cost[i] = np.where((d < 0.12 + 0.05 * n) & (m < GATE) & (say > -4), e, 1e3)
-        pairs = {}
+        pairs, ended = {}, set()
         for i, j in zip(*linear_sum_assignment(cost)):
             others = np.r_[np.delete(cost[i], j), np.delete(cost[:, j], i)]
             if cost[i, j] < 9 and (not len(others) or others.min() > cost[i, j] + 2.5):      # a close second means: do not guess
                 pairs[j] = i
+            elif cost[i, j] < 1e3:                  # both ends stop here, or the old piece would keep the new one in doubt for good
+                ended |= {i, *np.flatnonzero(cost[:, j] < cost[i, j] + 2.5)}
         for j, row in enumerate(r):
             if j in pairs:
                 p = live[pairs[j]]
@@ -126,6 +131,7 @@ def follow(k, box, joints, look, xy, C, good, dt, gap=0.6):
             p["k"], p["row"], out[row] = now, row, p["id"]
             for i in np.flatnonzero(look[row].sum(-1) > 0.5):
                 p["look"][i] = look[row][i] if p["look"][i].sum() < 0.5 else 0.85 * p["look"][i] + 0.15 * look[row][i]
+        live = [p for i, p in enumerate(live) if i not in ended or i in pairs.values()]
     return out
 
 
@@ -164,59 +170,73 @@ def smooth(k, xy, C, dt, push=PUSH):
     return ks, np.array(X), np.array(Vs)
 
 
-class Piece:
-    """Some sightings taken to be one person."""
+def link(k, c, xy, C, good, look, piece, dt, cams):
+    """Puts pieces together into people, the surest pair first, until no pair is more likely one person than two.
+    One row per sighting: moment, camera, spot, its covariance, whether the spot is usable, colors, and piece number 0..n-1.
+    Returns the person of every piece."""
+    n, T = piece.max() + 1, k.max() + 1
+    X, V = np.full((n, T, 4), np.nan, np.float32), np.zeros((n, T, 3), np.float32)      # path, and how wrong it may be: xx, xy, yy
+    shown = np.zeros((n, T * cams), np.float32)
+    first, last, total, count = np.zeros(n, int), np.zeros(n, int), np.zeros((n, 3, 72)), np.zeros((n, 3))
+    rows = [np.flatnonzero(piece == i) for i in range(n)]
+    seen = look.sum(-1) > 0.5
 
-    def __init__(self, k, c, xy, C, good, look, dt):
-        self.k, self.c, self.xy, self.C, self.good, self.look = k, c, xy, C, good, look
-        g = good if good.any() else np.ones(len(k), bool)
-        self.at, self.X, self.V = smooth(k[g], xy[g], C[g], dt)
-        seen = look.sum(-1) > 0.5
-        n = seen.sum(0)[:, None]
-        self.mean = np.where(n >= 3, (look * seen[..., None]).sum(0) / np.maximum(n, 1), 0)
-        self.shown = set(zip(k.tolist(), c.tolist()))
+    def fill(i):
+        r = rows[i]
+        u = r[good[r]]
+        ks, x, v = smooth(k[u], xy[u], C[u], dt)
+        X[i], first[i], last[i] = np.nan, ks[0], ks[-1]
+        X[i, ks], V[i, ks] = x, np.stack([v[:, 0, 0], v[:, 0, 1], v[:, 1, 1]], 1)
+        shown[i] = 0
+        shown[i, k[r] * cams + c[r]] = 1
+        total[i], count[i] = (look[r] * seen[r][..., None]).sum(0), seen[r].sum(0)
 
-    def join(self, other, dt):
-        return Piece(*(np.concatenate([getattr(self, f), getattr(other, f)]) for f in ("k", "c", "xy", "C", "good", "look")), dt)
+    def chance(d, S, room):
+        """Log-odds that a miss by d with covariance S is one person, against another who might be anywhere in `room` m2."""
+        det = S[..., 0] * S[..., 2] - S[..., 1] ** 2
+        far = (d[..., 0] ** 2 * S[..., 2] - 2 * d[..., 0] * d[..., 1] * S[..., 1] + d[..., 1] ** 2 * S[..., 0]) / det
+        return np.log(room / (2 * np.pi * np.sqrt(det))) - far / 2
 
+    def bonds(i, others):
+        """Log-odds that piece i and each of the others are one person; -inf where they cannot be."""
+        mean = lambda j: np.where(count[j][..., None] >= 3, total[j] / np.maximum(count[j], 1)[..., None], 0)
+        score = COLOR * colors_say(mean(i), mean(others))
+        same = np.array([1, 0, 1], np.float32)
+        lo, hi = np.maximum(first[i], first[others]), np.minimum(last[i], last[others])
+        now = np.flatnonzero(hi >= lo)                      # at the same time: they have to walk together, closely
+        if len(now):
+            t = slice(first[i], last[i] + 1)
+            j = others[now]
+            s = np.clip(chance(X[i, t, :2] - X[j, t, :2], V[i, t] + V[j, t] + APART ** 2 * same, NEAR), -3, 3)
+            score[now] += np.nansum(s, 1) * dt * 2
+        for x, y, w in ((i, others, np.flatnonzero(first[others] > last[i])), (others, i, np.flatnonzero(last[others] < first[i]))):
+            if not len(w):                                  # one after the other: does the walk go on?
+                continue
+            x, y = (z if np.isscalar(z) else z[w] for z in (x, y))
+            a, b = X[x, last[x]], X[y, first[y]]
+            gap = (first[y] - last[x]) * dt
+            t = np.minimum(gap, 2.0)[..., None]             # nobody keeps to a straight line for long
+            miss = (a[..., :2] + a[..., 2:] * t / 2) - (b[..., :2] - b[..., 2:] * t / 2)
+            S = V[x, last[x]] + V[y, first[y]] + ((DRIFT * gap) ** 2 + 0.3 ** 2)[..., None] * same
+            s = chance(miss, S, ROOM)
+            s[(gap > GAP) | (np.linalg.norm(a[..., :2] - b[..., :2], axis=-1) > FAST * gap + 1)] = -np.inf
+            score[w] += s
+        score[shown[others] @ shown[i] > 2] = -np.inf       # two sightings in one picture at one moment are two people
+        return score
 
-def bond(a, b, dt):
-    """Log-odds that two pieces are one person; -inf if they cannot be."""
-    clash = len(a.shown & b.shown)
-    if clash > 2:                                   # two sightings in one picture at one moment are two people
-        return -np.inf
-    say = 1.5 * colors_say(a.mean, b.mean)
-    first, last = max(a.at[0], b.at[0]), min(a.at[-1], b.at[-1])
-    if last >= first:                               # at the same time: they have to walk together, closely
-        i, j = a.X[first - a.at[0]:last - a.at[0] + 1], b.X[first - b.at[0]:last - b.at[0] + 1]
-        S = (a.V[first - a.at[0]:last - a.at[0] + 1] + b.V[first - b.at[0]:last - b.at[0] + 1])[:, :2, :2] + 0.25 ** 2 * np.eye(2)
-        d = (i - j)[:, :2]
-        m = np.einsum("ij,ijk,ik->i", d, np.linalg.inv(S), d)
-        s = np.log(20 / (2 * np.pi * np.sqrt(np.linalg.det(S)))) - m / 2
-        return float(np.clip(s, -3, 3).sum() * dt * 2) + say
-    if a.at[0] > b.at[0]:
-        a, b = b, a
-    gap = (b.at[0] - a.at[-1]) * dt
-    d = b.X[0, :2] - a.X[-1, :2]
-    if gap > GAP or np.linalg.norm(d) > FAST * gap + 1:
-        return -np.inf
-    t = min(gap, 2.0)                               # nobody keeps to a straight line for long
-    miss = (a.X[-1, :2] + a.X[-1, 2:] * t / 2) - (b.X[0, :2] - b.X[0, 2:] * t / 2)
-    S = a.V[-1][:2, :2] + b.V[0][:2, :2] + ((DRIFT * gap) ** 2 + 0.3 ** 2) * np.eye(2)
-    return float(np.log(150 / (2 * np.pi * np.sqrt(np.linalg.det(S)))) - miss @ np.linalg.inv(S) @ miss / 2) + say
-
-
-def link(pieces, dt):
-    """Put pieces together, the surest pair first, until no pair is more likely one person than two."""
-    P = dict(enumerate(pieces))
-    B = {(i, j): bond(P[i], P[j], dt) for i in P for j in P if i < j}
-    of = np.arange(len(pieces))
-    while B:
-        (i, j), s = max(B.items(), key=lambda e: e[1])
-        if s <= 0:
-            break
-        P[i] = P[i].join(P.pop(j), dt)
-        of[of == j] = i
-        B = {e: v for e, v in B.items() if i not in e and j not in e}
-        B.update({(min(i, o), max(i, o)): bond(P[i], P[o], dt) for o in P if o != i})
-    return of
+    for i in range(n):
+        fill(i)
+    B = np.full((n, n), -np.inf, np.float32)
+    for i in range(n - 1):
+        B[i, i + 1:] = bonds(i, np.arange(i + 1, n))
+    of, alive = np.arange(n), np.ones(n, bool)
+    while True:
+        i, j = divmod(int(B.argmax()), n)
+        if not B[i, j] > 0:
+            return of
+        rows[i] = np.concatenate([rows[i], rows[j]])
+        of[of == j], alive[j] = i, False
+        fill(i)
+        B[j], B[:, j], B[i], B[:, i] = [-np.inf] * 4
+        o = np.flatnonzero(alive & (np.arange(n) != i))
+        B[np.minimum(i, o), np.maximum(i, o)] = bonds(i, o)
