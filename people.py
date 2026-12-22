@@ -15,12 +15,13 @@ BONES = [0, 5, 6, 7, 8, 11, 12, 13, 14, 15, 16, 17, 18]       # joints that tell
 SIZE_ERR = 0.06                 # how much people's sizes differ, as a share
 PUSH = 1.5                      # m/s2, how suddenly people change their walk
 GATE = 16.0                     # squared distance in errors beyond which a sighting cannot be that person
-GAP, FAST, DRIFT = 25.0, 2.2, 0.55      # longest gap to link over, s; fastest walk, m/s; how wrong "kept walking" gets, m per s
+GAP, FAST, DRIFT = 15.0, 2.2, 0.55      # longest gap to link over, s; fastest walk, m/s; how wrong "kept walking" gets, m per s
 SAME, WEIGHT = 0.74, 14.0       # clothing likeness that says nothing either way, and how much it counts
 COLOR = 3.5                     # how much more it counts for whole pieces than for single sightings
 APART = 0.3                    # m, how far apart two cameras may keep putting the same person
 STEADY = 0.8                    # share of a spot's error that stays the same from moment to moment, so averaging does not remove it
 WAIT = 0.15                     # log-odds lost per second out of sight
+SURE = 0.5                      # m, how well someone's place must be known at their clearest moments to get a number
 NEAR, ROOM = 20.0, 10.0         # m2 of floor for one person in the crowd, and for everyone who may turn up after a gap
 
 

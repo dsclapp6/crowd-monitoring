@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
+import people
 from people import Camera, alone, follow, link, smooth
 from score import handovers, score
 
@@ -56,7 +57,8 @@ def track(views, dt, least=2.0, of=None):
     for g in np.unique(group):
         r = np.isin(n, ids[group == g])
         u = r & f["good"]
-        if len(np.unique(f["k"][r])) * dt < least:          # seen too briefly to be told from a mistake
+        clear = np.sqrt(np.quantile(np.trace(f["C"][u], axis1=1, axis2=2), 0.1))
+        if len(np.unique(f["k"][r])) * dt < least or clear > people.SURE:   # too brief or too far off to be told from a mistake
             continue
         person[r] = len(paths)
         k, X, _ = smooth(f["k"][u], f["xy"][u], f["C"][u], dt)
