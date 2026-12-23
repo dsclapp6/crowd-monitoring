@@ -507,3 +507,5 @@ public licenses.
 
 Creative Commons may be contacted at creativecommons.org.
 
+MORE/
+  Small pictures of my other projects. Each project's page credits what is in them.
