@@ -1,5 +1,7 @@
 # Crowd Monitoring
 
+**Deprecated (December 2026).** I have stopped working on this. The website still shows the last version.
+
 Works out who is who across several cameras and follows every person on one floor plan, with one number each.
 
 <img src="docs/demo.jpg" width="100%" alt="Six camera pictures around the floor plan of a hospital lobby. One person is selected and outlined in every camera that sees them, their path is drawn on the plan, and a strip below shows which camera had them when.">
