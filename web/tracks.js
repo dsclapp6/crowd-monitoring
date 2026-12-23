@@ -21,13 +21,3 @@ export function handovers(person, rate) {
   }
   return out;
 }
-
-// Whom to show first: the person who changes cameras most, a few seconds before that begins.
-export function most(scene) {
-  let best = { i: 0, from: 0, score: -1 };
-  scene.people.forEach((p, i) => {
-    const h = handovers(p, scene.rate), score = new Set(p.seen.map((s) => s.cam)).size * 3 + h.length;
-    if (h.length && score > best.score) best = { i, from: Math.max(0, Math.max(p.start, h[0].k - 4 * scene.rate) / scene.rate), score };
-  });
-  return best;
-}

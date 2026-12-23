@@ -8,13 +8,37 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-
-from detector import Detector
+import torch
+from torchvision.ops import nms
 
 ROOT = Path(__file__).parent
 RATE = 10                                   # looks a second
+DEVICE = "mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
 SEEN = 0.35                                 # how sure the model must be of a joint
 SHOULDERS, HIPS, KNEES, ANKLES, TOP, NECK = (5, 6), (11, 12), (13, 14), (15, 16), 17, 18
+
+
+class Boxes:
+    SIZE = 960                              # the longer side in pixels after resizing
+
+    def __init__(self):
+        from transformers import AutoModelForObjectDetection
+        self.net = AutoModelForObjectDetection.from_pretrained(ROOT / "models/dfine-large", local_files_only=True).eval().to(DEVICE)
+        self.person = next(int(k) for k, v in self.net.config.id2label.items() if v.lower() == "person")
+
+    @torch.inference_mode()
+    def __call__(self, im, conf=0.3):
+        """BGR picture -> rows of x0, y0, x1, y1, confidence."""
+        h, w = im.shape[:2]
+        s = self.SIZE / max(h, w)
+        nw, nh = (max(32, round(v * s / 32) * 32) for v in (w, h))
+        x = cv2.resize(im, (nw, nh), interpolation=cv2.INTER_AREA if s < 1 else cv2.INTER_LINEAR)[..., ::-1]
+        x = torch.from_numpy(x.transpose(2, 0, 1).copy()).float().div(255)[None].to(DEVICE)
+        out = self.net(pixel_values=x)
+        p = out.logits[0].sigmoid()[:, self.person].cpu().numpy()
+        b = out.pred_boxes[0].cpu().numpy()[p >= conf] * [w, h, w, h]       # center, width and height
+        b = np.c_[b[:, :2] - b[:, 2:] / 2, b[:, :2] + b[:, 2:] / 2, p[p >= conf]]
+        return b[nms(torch.tensor(b[:, :4]), torch.tensor(b[:, 4]), 0.7).numpy()]
 
 
 class Joints:
@@ -71,7 +95,7 @@ def colors(im, joints):
 def main(folder, first=0, last=1e9):
     folder = Path(folder)
     (folder / "found").mkdir(exist_ok=True)
-    detect, joints = Detector(ROOT / "models/dfine-large", 960), Joints()
+    detect, joints = Boxes(), Joints()
     for video in sorted(folder.glob("Camera_*.mp4")):
         out = folder / "found" / f"{video.stem}.npz"
         if out.exists():
@@ -82,7 +106,7 @@ def main(folder, first=0, last=1e9):
         while cap.grab() and n < last * fps:
             if n >= first * fps and n % step == 0:
                 im = cap.retrieve()[1]
-                for b in detect(im, 0.3):
+                for b in detect(im):
                     if b[3] - b[1] < 40:
                         continue
                     j = joints(im, b)

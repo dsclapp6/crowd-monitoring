@@ -3,7 +3,7 @@ import numpy as np
 
 from people import BODY, Camera, follow, link
 from score import handovers, score
-from track import track
+from track import toward, track
 
 rng = np.random.default_rng(0)
 
@@ -33,6 +33,8 @@ spots = np.array([[6, 0.5], [9, -1], [14, 1]])
 xy, C, good, _ = cam.place(np.stack([body(cam, s, hide=(13, 14, 15, 16)) for s in spots]))
 assert good.all() and np.linalg.norm(xy - spots, axis=1).max() < 1.0, xy
 assert np.allclose(Camera(-cam.P).P, cam.P)         # some files flip every sign
+box = np.array([[900, 300, 1000, 700.0]] * 3)       # straight ahead, far to the side, behind
+assert toward(cam, box, np.array([[8, 0], [8, 6], [-8, 0.0]])).tolist() == [True, False, False]
 xy, _, good, _ = cam.place(np.zeros((1, 26, 3)))
 assert not good[0]
 
@@ -54,7 +56,7 @@ for c in cams:
                 ids.append(p)
     k, box, look, j = map(np.array, zip(*rows))
     xy, C, good, _ = c.place(j)
-    views.append(dict(k=k, box=box, conf=np.full(len(k), 0.9), look=look, joints=j, xy=xy, C=C, good=good))
+    views.append(dict(cam=c, k=k, box=box, conf=np.full(len(k), 0.9), look=look, joints=j, xy=xy, C=C, good=good))
     who.append(np.array(ids))
 person, paths = track(views, dt)
 assert len(paths) == 6, len(paths)

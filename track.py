@@ -25,8 +25,9 @@ def load(folder):
     names, views = [f.stem for f in files], []
     for n, r in zip(names, raw):
         rows = r["rows"]
-        xy, C, good, _ = Camera(cal[n]["cameraMatrix"]).place(r["joints"])
-        views.append(dict(k=((rows[:, 0] - first) // step).astype(int), box=rows[:, 1:5], conf=rows[:, 5],
+        cam = Camera(cal[n]["cameraMatrix"])
+        xy, C, good, _ = cam.place(r["joints"])
+        views.append(dict(cam=cam, k=((rows[:, 0] - first) // step).astype(int), box=rows[:, 1:5], conf=rows[:, 5],
                           xy=xy, C=C, good=good, look=r["looks"].astype(float), joints=r["joints"]))
     return names, views, first, step, fps
 
@@ -43,12 +44,19 @@ def pieces(views, dt):
     return of
 
 
+def toward(cam, box, spot):
+    """Whether each box lies in the direction of its person's spot on the floor, give or take half the box's height."""
+    x, slack = cam.pixel(spot, 1.0)[:, 0], (box[:, 3] - box[:, 1]) / 2
+    return (x > box[:, 0] - slack) & (x < box[:, 2] + slack)        # behind the camera x is nan, which is never inside
+
+
 def track(views, dt, least=2.0, of=None):
     """Returns the person of every row per camera (-1 for none), and per person their moments and floor path."""
     of = of or pieces(views, dt)
     c = np.concatenate([np.full(len(o), i) for i, o in enumerate(of)])
     n = np.concatenate(of)
     f = {q: np.concatenate([v[q] for v in views]) for q in ("k", "xy", "C", "good", "look")}
+    box = np.concatenate([v["box"] for v in views])
     size, usable = np.bincount(n[n >= 0]), np.bincount(n[n >= 0], f["good"][n >= 0])
     ids = np.flatnonzero((size >= 4) & (usable >= 2))
     number = np.full(len(size), -1)
@@ -58,7 +66,17 @@ def track(views, dt, least=2.0, of=None):
     person, paths = np.full(len(n), -1), []
     for g in np.unique(group):
         r = np.isin(n, ids[group == g])
+        # a piece that could hardly be placed may have been joined to somebody who stands elsewhere: such boxes lose their number
         u = r & f["good"]
+        k, X, _ = smooth(f["k"][u], f["xy"][u], f["C"][u], dt)
+        w = np.flatnonzero(r)
+        spot = X[(f["k"][w] - k[0]).clip(0, len(k) - 1), :2]
+        for i, v in enumerate(views):
+            m = c[w] == i
+            r[w[m]] = toward(v["cam"], box[w[m]], spot[m])
+        u = r & f["good"]
+        if not u.any():
+            continue
         clear = np.sqrt(np.quantile(np.trace(f["C"][u], axis1=1, axis2=2), 0.1))
         if len(np.unique(f["k"][r])) * dt < least or clear > people.SURE:   # too brief or too far off to be told from a mistake
             continue

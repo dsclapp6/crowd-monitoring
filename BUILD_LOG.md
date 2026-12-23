@@ -48,7 +48,16 @@ To see how the method does on something it was not adjusted to, I set aside a se
 
 The fix is one line and changes nothing in the first scene. But I had now looked closely at the second scene, so it was no longer a fair test. I fetched a third one and scored that once. All results are in the README, including the one from before the fix.
 
-@@MORE@@
+### The real warehouse
+
+I wanted a second scene with real people and picked a warehouse from the same collection. No true positions come with it, so I watched it. For the last nine seconds, someone in a red sweater, close to the camera, had one number in one picture and another in the next. Someone in white had two numbers as well. I left it out.
+
+### A person in two places
+
+On the finished page I saw person 9 stand in one lobby while a camera facing the other way drew the same number on somebody else. A short piece of path that could hardly be placed on the floor had been joined to the wrong person, and no position was there to object. Now a box only keeps its number if its person's spot lies in that direction. This touched about 150 of 47,761 boxes, and they were easy to see.
+
+The page also picked the person to start with by counting cameras, and it picked one whose dot strayed for some seconds. It now starts with someone whose path I compared with the true one from start to end.
+
 ## What it taught
 
 - Deciding late beats deciding fast when the whole recording is there.

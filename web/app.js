@@ -1,14 +1,11 @@
 import { makePlayer } from "./player.js";
-import { at, boxAt, handovers, most } from "./tracks.js";
+import { at, boxAt, handovers } from "./tracks.js";
 
 const $ = (s) => document.querySelector(s);
 const canvas = $("#over"), g = canvas.getContext("2d"), video = $("#video"), lanes = $("#lanes");
 const COLORS = ["#ffb000", "#3ec1ff", "#ff6f91", "#6fe06a", "#c79bff", "#ff8a3d", "#36e0c2", "#f7e04b", "#ff7be0", "#8fb4ff", "#d3f26b", "#ffa9a0"];
-const SCENES = [
-  { id: "hospital", name: "Hospital lobby, simulated", note: "The hospital and the people in it are a computer simulation made by NVIDIA, so the true position of everyone is known and the result can be measured." },
-  { id: "warehouse", name: "Warehouse, real people", note: "Real people in a real building, recorded by NVIDIA. Faces are blurred. No true positions were published with it, so this result is not measured." },
-];
-let scene, plan, me, boxes, hits = [], small = false;
+const FIRST = 8;          // shown first: this person walks the farthest and crosses five cameras
+let scene, plan, me, hand = [], boxes, hits = [], small = false;
 
 const color = (i) => COLORS[i % COLORS.length];
 
@@ -55,27 +52,28 @@ function draw(t) {
   g.clearRect(0, 0, canvas.width, canvas.height);
   scene.people.forEach((p, i) => p.seen.forEach((s) => { const b = boxAt(s, k); if (b) now.push({ i, cam: s.cam, b }); }));
   now.sort((a, b) => (a.i === me) - (b.i === me) || a.b[1] + a.b[3] - b.b[1] - b.b[3]);
+  const fresh = hand.filter((h) => k >= h.k && k < h.k + 1.8 * scene.rate);      // hand-overs of the last moments
   const has = new Set(now.filter((n) => n.i === me).map((n) => n.cam));
 
   scene.cams.forEach((c, n) => inside(boxes.cams[n], (w, h) => {
-    const z = w / 640, [X, Y] = boxes.cams[n];
+    const z = w / 640, [X, Y] = boxes.cams[n], come = fresh.find((q) => q.to === n);
     g.drawImage(video, (n % 3) * 640, n > 2 ? 360 : 0, 640, 360, 0, 0, w, h);
     for (const { i, b } of now.filter((q) => q.cam === n)) {
       const mine = i === me, r = b.map((v) => v * z);
       g.strokeStyle = color(i);
-      g.globalAlpha = mine ? 1 : 0.75;
+      g.globalAlpha = mine ? 1 : 0.55;
       g.lineWidth = mine ? 4 : 1.5;
       g.strokeRect(...r);
       tag(i + 1, Math.min(Math.max(r[0] - (mine ? 2 : 0.75), 0), w - 24), Math.max(r[1], mine ? 19 : 15), color(i), mine);
       g.globalAlpha = 1;
       hits.push({ i, x: X + r[0], y: Y + r[1], w: r[2], h: r[3], size: r[2] * r[3] });
     }
-    if (has.has(n)) { g.strokeStyle = color(me); g.lineWidth = 6; g.strokeRect(0, 0, w, h); }
+    if (has.has(n)) { g.strokeStyle = color(me); g.lineWidth = come ? 14 : 6; g.strokeRect(0, 0, w, h); }
     g.font = "600 12px Schibsted, sans-serif";
-    const name = `Camera ${c.name}`, at = h - 7;
-    g.fillStyle = "rgba(17,19,20,.75)";
+    const name = `Camera ${c.name}` + (come ? `, taking over from ${scene.cams[come.from].name}` : ""), at = h - 7;
+    g.fillStyle = come ? color(me) : "rgba(17,19,20,.75)";
     g.fillRect(3, h - 21, g.measureText(name).width + 10, 18);
-    g.fillStyle = "#fff";
+    g.fillStyle = come ? "#111314" : "#fff";
     g.fillText(name, 8, at);
   }));
 
@@ -88,7 +86,7 @@ function draw(t) {
       c.view.forEach((q, j) => g[j ? "lineTo" : "moveTo"](...pt(q)));
       g.closePath();
       g.fillStyle = has.has(n) ? color(me) : "#fff";
-      g.globalAlpha = has.has(n) ? 0.34 : 0.13;
+      g.globalAlpha = has.has(n) ? 0.24 : 0.13;
       g.fill();
       g.globalAlpha = has.has(n) ? 1 : 0.35;
       g.strokeStyle = g.fillStyle;
@@ -155,7 +153,9 @@ function tell(k, cams) {
 
 function select(i) {
   me = i;
-  const p = scene.people[i], n = scene.seconds * scene.rate, hand = handovers(p, scene.rate), count = new Set(p.seen.map((s) => s.cam)).size;
+  const p = scene.people[i];
+  hand = handovers(p, scene.rate);
+  const n = scene.seconds * scene.rate, count = new Set(p.seen.map((s) => s.cam)).size;
   document.documentElement.style.setProperty("--person", color(i));
   $("#person").textContent = `Person ${i + 1}`;
   $("#count").textContent = `Seen by ${count} camera${count === 1 ? "" : "s"}, with ${hand.length} hand-over${hand.length === 1 ? "" : "s"} between them.`;
@@ -167,32 +167,22 @@ function select(i) {
 
 const player = makePlayer({ video, controls: $("#controls"), draw });
 
-async function open(id) {
-  const s = SCENES.find((q) => q.id === id);
-  document.querySelectorAll("#clips button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.id === id));
-  $("#wait").hidden = false;
-  $("#wait").textContent = "Loading";
+(async () => {
   try {
     const picture = new Image();
-    picture.src = `clips/${id}.jpg`;
-    const [data] = await Promise.all([fetch(`clips/${id}.json`).then((r) => { if (!r.ok) throw Error(r.status); return r.json(); }), picture.decode()]);
-    scene = undefined;
-    if (!(await player.load(`clips/${id}.mp4`, { fps: data.fps, play: false }))) return;
+    picture.src = "clips/hospital.jpg";
+    const [data] = await Promise.all([fetch("clips/hospital.json").then((r) => { if (!r.ok) throw Error(r.status); return r.json(); }), picture.decode()]);
+    await player.load("clips/hospital.mp4", { fps: data.fps, play: false });
     scene = data;
     plan = picture;
-    const best = most(data);
-    select(best.i);
-    player.seek(best.from);
+    select(FIRST - 1);
+    player.seek(Math.max(0, hand[0].k / data.rate - 2.5));
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches) video.play().catch(() => {});
-    $("#note").textContent = s.note;
     $("#wait").hidden = true;
   } catch {
-    $("#wait").textContent = "This scene did not load. Check your connection and pick it again.";
+    $("#wait").textContent = "The scene did not load. Check your connection and load the page again.";
   }
-}
-
-$("#clips").innerHTML = SCENES.map((s) => `<li><button type="button" data-id="${s.id}" aria-pressed="false"><img src="clips/${s.id}-thumb.jpg" alt="" width="76" height="43">${s.name}</button></li>`).join("");
-$("#clips").onclick = (e) => { const b = e.target.closest("button"); if (b) open(b.dataset.id); };
+})();
 
 const under = (e) => {
   const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, give = e.pointerType === "touch" ? 8 : 2;
@@ -211,7 +201,7 @@ const turn = (d) => {
 $("#before").onclick = () => turn(-1);
 $("#after").onclick = () => turn(1);
 $("#next").onclick = () => {
-  const hand = handovers(scene.people[me], scene.rate), t = player.time + 2.1;
+  const t = player.time + 2.1;
   const h = hand.find((q) => q.k / scene.rate > t) ?? hand[0];
   player.seek(Math.max(0, h.k / scene.rate - 2));
   video.play().catch(() => {});
@@ -227,4 +217,3 @@ lanes.onpointerdown = (e) => {
 
 new ResizeObserver(layout).observe(canvas);
 document.fonts.load("700 12px Schibsted");
-open(SCENES[0].id);

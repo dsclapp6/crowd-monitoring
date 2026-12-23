@@ -4,7 +4,7 @@ import colorsys
 import cv2
 import numpy as np
 
-from export import ROOT, SCENES, hospital_plan
+from export import CROP, ROOT, hospital_plan
 from track import load, pieces
 
 W, H = 640, 400
@@ -40,7 +40,7 @@ def main():
     middle = v["box"][now].reshape(-1, 2, 2).mean((0, 1))
     save("find", cut(im, min(max(middle[0], 864), 1056), min(max(middle[1], 540), 540), H / 1080 * 1.0)[0])
 
-    plan, _, to, px = hospital_plan(folder, SCENES["hospital"]["crop"])
+    plan, _, to, px = hospital_plan(folder, CROP)
     recent = [np.flatnonzero((q["k"] <= MOMENT) & (q["k"] > MOMENT - SPAN) & q["good"]) for q in views]
     spots = np.array([to(p) for q, r in zip(views, recent) for p in q["xy"][r]])
     base, M = cut(plan, *np.median(spots, 0), 1.0)

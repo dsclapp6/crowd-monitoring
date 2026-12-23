@@ -22,7 +22,6 @@
     <p>Six cameras each see part of a building. This works out who is who across all of them and follows every person on one floor plan. Click anyone, in a camera or on the plan, and see which cameras had them and when.</p>
   </div>
   <section id="demo" class="wrap" aria-label="Demo">
-    <ul class="clips" id="clips" aria-label="Scenes"></ul>
     <div class="stage">
       <video id="video" aria-hidden="true" tabindex="-1"></video>
       <canvas class="over" id="over" role="img" aria-label="Six camera pictures around a floor plan. Everyone has the same number and color in every camera and on the plan. The buttons below choose a person."></canvas>
@@ -37,7 +36,7 @@
     </div>
     <div class="lanes" id="lanes"></div>
     <div class="controls" id="controls"></div>
-    <p class="note"><span id="note"></span> Everything drawn here was computed in advance by the code in the repository.</p>
+    <p class="note">The hospital and its people are a computer simulation by NVIDIA, and the exact position of every camera is known. Everything drawn here was computed in advance by the code in the repository.</p>
   </section>
   <section id="built" class="wrap">
     <h2>How it's built</h2>
@@ -60,12 +59,28 @@
   </section>
   <section id="results" class="wrap">
     <h2>How well it works</h2>
-    <!--results-->
+    <p>The score is IDF1, the usual measure for keeping the right number on the right person. At 1.0, everyone is found and keeps one number all the way. A hand-over is kept when the next camera gives someone the number they already had.</p>
+    <div class="scroll"><table>
+      <thead><tr><th scope="col">Simulated scene, six cameras</th><th scope="col">IDF1</th><th scope="col">People found</th><th scope="col">Hand-overs kept</th><th scope="col">Middle floor error</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">The hospital above, where the method was adjusted</th><td>0.906</td><td>93%</td><td>317 of 362</td><td>8 cm</td></tr>
+        <tr><th scope="row">A second hospital, scored once</th><td>0.786</td><td>73%</td><td>28 of 31</td><td>22 cm</td></tr>
+        <tr><th scope="row">The second again, after fixing a mistake it revealed</th><td>0.878</td><td>97%</td><td>65 of 72</td><td>14 cm</td></tr>
+        <tr><th scope="row">A third hospital, scored once after that</th><td>0.819</td><td>89%</td><td>89 of 105</td><td>18 cm</td></tr>
+      </tbody>
+    </table></div>
+    <p>The third hospital is the fairest test, because nothing had been adjusted to it. All scenes are simulated and use the camera positions that came with them, so the scores say nothing about real buildings.</p>
+    <ul>
+      <li>Losing sight of someone is the hardest part. When no camera had seen a person for two seconds or more, 10 of 15 hand-overs were kept in the hospital above and 12 of 18 in the third.</li>
+      <li>In the scene above, 38 people got 48 numbers, so some change number on the way. People in similar clothes are mixed up most.</li>
+      <li>Someone who is always far from every camera gets no number.</li>
+      <li>The program needs the whole recording and exact camera positions, so it does not work live.</li>
+    </ul>
   </section>
 </main>
 <footer><div class="wrap">
   <nav><a href="https://darioushclapp.com">darioushclapp.com</a><a href="https://github.com/dsclapp6/crowd-monitoring">Code on GitHub</a><a href="licenses.txt">Licenses</a></nav>
-  <p>Footage, camera positions and hospital plan: <a href="https://huggingface.co/datasets/nvidia/PhysicalAI-SmartSpaces">PhysicalAI-SmartSpaces</a> by NVIDIA, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. The recordings are shortened, made smaller and shown side by side, and faces of real people are blurred.</p>
+  <p>Footage, camera positions and hospital plan: <a href="https://huggingface.co/datasets/nvidia/PhysicalAI-SmartSpaces">PhysicalAI-SmartSpaces</a> by NVIDIA, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. The recordings are shortened, made smaller and shown side by side.</p>
 </div></footer>
 </body>
 </html>

@@ -1,11 +1,10 @@
 .venv/
 __pycache__/
 .DS_Store
-# footage, weights and results: get_data.py and crowd.py make them
+# recordings, networks and what was found: fetch.sh and find.py make them
 data/
-/models/
 out/
+/models/
 *.part
 *.mp4
-!demo/*.mp4
-!web/sample/*.mp4
+!web/clips/*.mp4

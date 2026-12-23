@@ -1,12 +1,13 @@
 """Makes the files the web page plays: one video with all cameras side by side, a floor plan and everyone's paths.
 
-  python export.py hospital warehouse      -> web/clips/<scene>.mp4, .json, .jpg (plan)"""
+  python export.py      -> web/clips/hospital.mp4, .json, .jpg (plan)"""
 import json
 import subprocess
 import sys
 from pathlib import Path
 
 import cv2
+import imageio_ffmpeg
 import numpy as np
 
 from people import Camera
@@ -15,11 +16,7 @@ from track import load
 ROOT = Path(__file__).parent
 OUT = ROOT / "web" / "clips"
 W, H = 640, 360                                     # one camera's picture in the video, three across and two down
-SCENES = {
-    # crop: x0, y0, x1, y1 of the plan in meters. blur: hide the faces of real people
-    "hospital": dict(crop=(-49.0, -4.8, 21.3, 24.4), blur=False, reach=40, crf=27),
-    "warehouse": dict(crop=(-13.5, -2.0, 11.5, 20.5), blur=True, reach=12, crf=25),
-}
+CROP = (-49.0, -4.8, 21.3, 24.4)                    # x0, y0, x1, y1 of the plan in meters
 
 
 def smoothed(a, width=1.5):
@@ -63,36 +60,7 @@ def hospital_plan(folder, crop, px=25.044):
     return im, floor, to, px
 
 
-def floor_plan(folder, crop, px=60):
-    """No plan comes with the real recording, so the cameras' own pictures are laid out flat on the floor.
-    The middle value of many moments leaves the people out."""
-    w, h = round((crop[2] - crop[0]) * px), round((crop[3] - crop[1]) * px)
-    x, y = np.meshgrid(crop[0] + np.arange(w) / px, crop[3] - np.arange(h) / px)
-    total, weight = np.zeros((h, w, 3)), np.zeros((h, w, 1))
-    for s in json.loads((folder / "calibration.json").read_text())["sensors"]:
-        video = folder / f"{s['id']}.mp4"
-        if not video.exists():
-            continue
-        cap, shots = cv2.VideoCapture(str(video)), []
-        for f in np.linspace(0, cap.get(cv2.CAP_PROP_FRAME_COUNT) - 5, 21).astype(int):
-            cap.set(cv2.CAP_PROP_POS_FRAMES, int(f))
-            shots.append(cap.read()[1])
-        P = np.array(s["cameraMatrix"])
-        P = P / np.linalg.norm(P[2, :3])
-        q = np.stack([x, y, np.ones_like(x)], -1) @ P[:, [0, 1, 3]].T
-        far = np.maximum(q[..., 2], 0.3)
-        u, v = (q[..., 0] / far).astype(np.float32), (q[..., 1] / far).astype(np.float32)
-        inside = (q[..., 2] > 0.3) & (u > 5) & (u < 1915) & (v > 5) & (v < 1075) & (q[..., 2] < 9)
-        a = (inside / far ** 4)[..., None]
-        total += cv2.remap(np.median(shots, 0).astype(np.uint8), u, v, cv2.INTER_AREA) * a
-        weight += a
-    im = np.where(weight > 0, total / np.maximum(weight, 1e-12), 20)
-    im = im * 0.45 + im.mean(-1, keepdims=True) * 0.25
-    to = lambda p: np.array([(p[0] - crop[0]) * px, (crop[3] - p[1]) * px])
-    return im.clip(0, 255).astype(np.uint8), (weight[..., 0] > 0).astype(np.uint8), to, px
-
-
-def view(cam, floor, to, px, reach):
+def view(cam, floor, to, reach=40):
     """The part of the floor a camera looks over, up to the walls: its picture's middle line cast across the plan."""
     inverse, edge = np.linalg.inv(cam.P[:, :3]), []
     for u in np.linspace(0, 1920, 160):
@@ -108,32 +76,21 @@ def view(cam, floor, to, px, reach):
     return [to(cam.at[:2]).round().astype(int).tolist(), *edge]
 
 
-def film(folder, names, views, first, step, fps, moments, out, blur, crf):
-    """All cameras in one picture, so they cannot run apart. Real faces are blurred for good, in the pixels."""
+def film(folder, names, first, step, fps, moments, out):
+    """All cameras in one picture, so they cannot run apart. Every second frame is enough and halves the file."""
     frames = moments * step
-    pipe = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{3 * W}x{2 * H}", "-r", str(fps), "-i", "-",
-                             "-c:v", "libx264", "-preset", "slow", "-crf", str(crf), "-g", "10", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out)],
+    pipe = subprocess.Popen([imageio_ffmpeg.get_ffmpeg_exe(), "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{3 * W}x{2 * H}", "-r", str(fps), "-i", "-",
+                             "-vf", f"fps={fps / 2},hqdn3d=4:4:9:9", "-c:v", "libx264", "-preset", "slow", "-crf", "31", "-g", "10", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out)],
                             stdin=subprocess.PIPE)
     caps = [cv2.VideoCapture(str(folder / f"{n}.mp4")) for n in names]
     for c in caps:
         c.set(cv2.CAP_PROP_POS_FRAMES, first)
     sheet = np.zeros((2 * H, 3 * W, 3), np.uint8)
     for f in range(frames):
-        for i, (c, v) in enumerate(zip(caps, views)):
+        for i, c in enumerate(caps):
             ok, im = c.read()
             if not ok:
                 break
-            if blur:                                    # every head seen up to a quarter second before or after
-                for r in np.flatnonzero(np.abs(v["k"] * step - f) <= 0.25 * fps):
-                    x0, y0, x1, y1 = v["box"][r]
-                    head = v["joints"][r][[0, 1, 2, 3, 4, 17]]
-                    head = head[head[:, 2] > 0.3]
-                    x, y = head[:, :2].mean(0) if len(head) else ((x0 + x1) / 2, y0 + 0.08 * (y1 - y0))
-                    s = max(0.11 * (y1 - y0), 0.3 * (x1 - x0), 14)
-                    a, b, d, e = (int(max(q, 0)) for q in (x - s, y - s, x + s, y + s))
-                    if im[b:e, a:d].size:
-                        small = cv2.resize(im[b:e, a:d], (4, 4), interpolation=cv2.INTER_AREA)
-                        im[b:e, a:d] = cv2.resize(small, (im[b:e, a:d].shape[1], im[b:e, a:d].shape[0]), interpolation=cv2.INTER_LINEAR)
             sheet[i // 3 * H:(i // 3 + 1) * H, i % 3 * W:(i % 3 + 1) * W] = cv2.resize(im, (W, H), interpolation=cv2.INTER_AREA)
         pipe.stdin.write(sheet.tobytes())
     pipe.stdin.close()
@@ -141,16 +98,16 @@ def film(folder, names, views, first, step, fps, moments, out, blur, crf):
         sys.exit("ffmpeg failed")
 
 
-def main(scene, video=True):
-    folder, how = ROOT / "data" / scene, SCENES[scene]
+def main(scene="hospital", video=True):
+    folder = ROOT / "data" / scene
     OUT.mkdir(parents=True, exist_ok=True)
     names, views, first, step, fps = load(folder)
     done, rate = np.load(folder / "tracks.npz"), fps / step
     moments = int(max(v["k"].max() for v in views)) + 1
-    im, floor, to, px = (floor_plan if how["blur"] else hospital_plan)(folder, how["crop"])
+    im, floor, to, px = hospital_plan(folder, CROP)
     cv2.imwrite(str(OUT / f"{scene}.jpg"), im, [cv2.IMWRITE_JPEG_QUALITY, 82])
     cal = {s["id"]: s for s in json.loads((folder / "calibration.json").read_text())["sensors"]}
-    cams = [dict(name=str(i + 1), view=view(Camera(cal[n]["cameraMatrix"]), floor, to, px, how["reach"])) for i, n in enumerate(names)]
+    cams = [dict(name=str(i + 1), view=view(Camera(cal[n]["cameraMatrix"]), floor, to)) for i, n in enumerate(names)]
     people = []
     for p in np.unique(done["path"][:, 0]).astype(int):
         path = done["path"][done["path"][:, 0] == p]
@@ -166,15 +123,14 @@ def main(scene, video=True):
         edges = np.flatnonzero(np.diff(np.r_[0, gaps, 0]))
         people.append(dict(start=int(path[0, 1]), at=xy.ravel().tolist(), unseen=(edges + int(path[0, 1])).reshape(-1, 2).tolist(), seen=seen))
     people.sort(key=lambda q: q["start"])
-    data = dict(rate=rate, fps=fps, seconds=moments / rate, plan=[im.shape[1], im.shape[0]], meter=px, cams=cams, people=people)
+    data = dict(rate=rate, fps=fps / 2, seconds=moments / rate, plan=[im.shape[1], im.shape[0]], meter=px, cams=cams, people=people)
     if (folder / "score.json").exists():
         data["score"] = json.loads((folder / "score.json").read_text())
     (OUT / f"{scene}.json").write_text(json.dumps(data, separators=(",", ":")))
     if video:
-        film(folder, names, views, first, step, fps, moments, OUT / f"{scene}.mp4", how["blur"], how["crf"])
+        film(folder, names, first, step, fps, moments, OUT / f"{scene}.mp4")
     print(scene, len(people), "people,", [f"{f.name} {f.stat().st_size / 1e6:.1f} MB" for f in sorted(OUT.glob(scene + ".*"))])
 
 
 if __name__ == "__main__":
-    for s in [a for a in sys.argv[1:] if a[0] != "-"]:
-        main(s, "--no-video" not in sys.argv)
+    main(video="--no-video" not in sys.argv)

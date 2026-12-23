@@ -1,11 +1,8 @@
 :root { --accent: #0b6e69; }
 
 /* everything in the demo is as wide as leaves room for all of it in one window */
-#demo { --w: min(100%, max(46rem, (100svh - 21.5rem) * 2.33)); }
+#demo { --w: min(100%, max(46rem, (100svh - 17.5rem) * 2.33)); }
 #demo > * { width: var(--w); margin-inline: auto; }
-.clips { padding-bottom: .6rem; }
-.clips button { display: flex; align-items: center; gap: .6rem; width: auto; }
-.clips img { width: 4.75rem; }
 .stage { aspect-ratio: 1200 / 515; touch-action: manipulation; }
 .stage video { position: absolute; width: 2px; height: 2px; opacity: .01; }
 .stage .over { cursor: default; }
@@ -14,7 +11,7 @@
 .who { display: flex; align-items: center; gap: .35rem 1rem; padding-block: .5rem .35rem; flex-wrap: wrap; }
 .who h2 { font-size: 1.125rem; letter-spacing: 0; display: flex; align-items: center; gap: .5rem; }
 .who h2 i { width: 1rem; height: 1rem; border-radius: 50%; background: var(--person); }
-.who p { flex: 1 1 15rem; font-size: .9375rem; color: var(--soft); min-height: 1.6em; }
+.who p { flex: 1 1 15rem; max-width: none; font-size: .9375rem; color: var(--soft); min-height: 1.6em; }
 .who .btn { min-height: 2.25rem; padding-inline: .8rem; }
 .lanes { position: relative; display: grid; font-size: .75rem; line-height: 1; border-top: 1px solid var(--line); cursor: pointer; }
 .lanes div { display: flex; align-items: center; height: .875rem; border-bottom: 1px solid var(--line); }
@@ -31,13 +28,13 @@
 @media (max-width: 40rem) {
   #demo { --w: 100%; }
   .stage { aspect-ratio: 360 / 455; }
-  .clips button { font-size: .875rem; width: 12rem; flex: none; }
-  .clips img { width: 4rem; }
   .lanes div { height: 1rem; }
   .lanes span, .lanes svg, .lanes b { --l: 4rem; }
   .lanes span { width: var(--l); }
   .lanes svg { left: var(--l); width: calc(100% - var(--l)); }
   .lanes b { left: var(--l); }
+  .who { gap: .5rem; }
+  .who h2 { flex: 1 0 100%; }
   .who p { order: 1; flex-basis: 100%; min-height: 3.2em; }
-  .who .btn { min-height: 2.75rem; }
+  .who .btn { min-height: 2.75rem; flex: 1 1 auto; padding-inline: .5rem; font-size: .8125rem; }
 }
