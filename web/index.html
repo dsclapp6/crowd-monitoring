@@ -19,7 +19,7 @@
 <main id="top">
   <div class="wrap intro">
     <h1>Crowd Monitoring</h1>
-    <p>Six cameras each see part of a building. This works out who is who across all of them and follows every person on one floor plan. Click anyone, in a camera or on the plan, to follow them.</p>
+    <p>Six cameras each see part of a building. This works out who is who across all of them and follows every person on one floor plan. Click anyone, in a camera or on the plan, and see which cameras had them and when.</p>
   </div>
   <section id="demo" class="wrap" aria-label="Demo">
     <ul class="clips" id="clips" aria-label="Scenes"></ul>
@@ -42,10 +42,10 @@
   <section id="built" class="wrap">
     <h2>How it's built</h2>
     <ol class="steps">
-      <li><img src="steps/find.jpg" alt="A camera picture with boxes and joints drawn on the people" width="640" height="400" loading="lazy"><h3>Find people and their joints</h3><p>Two ready-made neural networks look at every camera ten times a second. D-FINE draws a box around each person, and RTMPose marks the head, shoulders, hips, knees and ankles.</p></li>
-      <li><img src="steps/place.jpg" alt="The floor plan with an uncertain area around every sighting" width="640" height="400" loading="lazy"><h3>Place them on the floor</h3><p>My code fits an upright body to the joints in view. That gives a spot on the floor, and how wrong it may be, even when a counter hides the legs.</p></li>
-      <li><img src="steps/follow.jpg" alt="The floor plan with the pieces of paths in different colors" width="640" height="400" loading="lazy"><h3>Follow them with all cameras at once</h3><p>Sightings from every camera go to the same set of people on the plan. Two cameras that see one person agree on the spot, so that person has one number from the start.</p></li>
-      <li><img src="steps/link.jpg" alt="The floor plan with whole paths, one color per person" width="640" height="400" loading="lazy"><h3>Join the pieces</h3><p>When someone was out of sight, my code compares walking speed, direction and clothing colors over the whole recording, joins the pieces that fit, and smooths each path.</p></li>
+      <li><img src="steps/find.jpg" alt="A camera picture with boxes and joints drawn on the people" width="640" height="400" loading="lazy"><h3>Find people and their joints</h3><p>Two ready-made neural networks (programs trained on example pictures) look at every camera ten times a second. D-FINE draws a box around each person, and RTMPose marks the head, shoulders, hips, knees and ankles.</p></li>
+      <li><img src="steps/place.jpg" alt="The floor plan with an uncertain area around every sighting" width="640" height="400" loading="lazy"><h3>Place them on the floor</h3><p>My code fits an upright body to the joints in view. That gives a spot on the floor and how far off it may be, even when a counter hides the legs. Each color is one camera, and a longer shape means a less certain spot.</p></li>
+      <li><img src="steps/follow.jpg" alt="The floor plan with many short pieces of paths in different colors" width="640" height="400" loading="lazy"><h3>Follow them in each camera</h3><p>My code follows everyone inside one camera at a time. When two people cross and it is unclear who is who, it ends both paths and starts new ones, so each short piece belongs to one person.</p></li>
+      <li><img src="steps/link.jpg" alt="The floor plan with whole paths, one color per person" width="640" height="400" loading="lazy"><h3>Join the pieces into people</h3><p>Pieces that walk together on the floor at the same time are one person seen by two cameras. Across a gap, walking direction, speed and clothing colors have to fit. The surest pairs are joined first, and each path is then smoothed.</p></li>
     </ol>
     <p>The tracking is written in Python with NumPy and SciPy, and the page is plain JavaScript. The position and direction of each camera come with the recordings. No faces are recognized, and nobody is matched between recordings.</p>
   </section>
