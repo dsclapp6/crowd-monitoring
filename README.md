@@ -4,7 +4,7 @@ Works out who is who across several cameras and follows every person on one floo
 
 <img src="docs/demo.jpg" width="100%" alt="Six camera pictures around the floor plan of a hospital lobby. One person is selected and outlined in every camera that sees them, their path is drawn on the plan, and a strip below shows which camera had them when.">
 
-The page plays one scene, a hospital lobby with six cameras. Click a person to see which cameras had them, when, and where one camera took over from another. Nothing is computed while you watch: the code in this repository did it beforehand, using the whole recording.
+The page plays one scene, a hospital lobby with six cameras. Click a person to see which cameras had them, when, and where one camera took over from another. You can also draw a line on the plan and count who crosses it in each direction, or see where people spent the most time. The tracking was done beforehand by the code in this repository, using the whole recording; the counts are worked out in the page from those tracks.
 
 The hospital is a computer simulation by NVIDIA, so the true position of everyone is known and the result can be measured. The scores say nothing about real cameras in a real building.
 
@@ -54,7 +54,7 @@ bash fetch.sh
 .venv/bin/python export.py
 ```
 
-`selfcheck.py` tests the parts that decide who is who, on made-up walkers, in seconds. `stages.py` draws the pictures of each step. The page is the `web/` folder: plain files, nothing to build.
+`selfcheck.py` tests the parts that decide who is who, on made-up walkers, in seconds. `node check-web.mjs` tests the counting line. `stages.py` draws the pictures of each step. The page is the `web/` folder: plain files, nothing to build.
 
 `data/` holds the recordings and, next to them, what was found: boxes, joints, color counts and paths. No cut-out pictures of people are stored. Delete the folder to delete all of it.
 
@@ -66,6 +66,6 @@ The hospital was chosen by looking at NVIDIA's published recordings for a place 
 
 - Recordings, camera positions and hospital plan: [PhysicalAI-SmartSpaces](https://huggingface.co/datasets/nvidia/PhysicalAI-SmartSpaces) by NVIDIA, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Shortened, made smaller and shown side by side.
 - [D-FINE](https://github.com/Peterande/D-FINE) and [RTMPose](https://github.com/open-mmlab/mmpose), both Apache-2.0.
-- Typeface: Schibsted Grotesk, SIL Open Font License.
+- Typeface: Mona Sans, SIL Open Font License.
 
 The code is under the [MIT license](LICENSE). How it came together is in the [build log](BUILD_LOG.md).

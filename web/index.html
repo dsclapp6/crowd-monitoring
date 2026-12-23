@@ -17,6 +17,7 @@
   <a href="https://github.com/dsclapp6/crowd-monitoring">Code</a>
 </div></header>
 <main id="top">
+  <div class="band">
   <div class="wrap intro">
     <h1>Crowd Monitoring</h1>
     <p>Six cameras each see part of a building. This works out who is who across all of them and follows every person on one floor plan. Click anyone, in a camera or on the plan, and see which cameras had them and when.</p>
@@ -27,6 +28,7 @@
       <canvas class="over" id="over" role="img" aria-label="Six camera pictures around a floor plan. Everyone has the same number and color in every camera and on the plan. The buttons below choose a person."></canvas>
       <div class="wait" id="wait" role="status">Loading</div>
     </div>
+    <div class="tabs" id="modes" role="group" aria-label="What to look at"><button type="button" data-mode="person" aria-pressed="true">Follow a person</button><button type="button" data-mode="count" aria-pressed="false">Count crossings</button><button type="button" data-mode="busy" aria-pressed="false">Busiest spots</button></div>
     <div class="who">
       <h2><i></i><span id="person" aria-live="polite">Person</span></h2>
       <p><span id="count"></span> <span id="where"></span></p>
@@ -38,13 +40,14 @@
     <div class="controls" id="controls"></div>
     <p class="note">The hospital and its people are a computer simulation by NVIDIA, and the exact position of every camera is known. Everything drawn here was computed in advance by the code in the repository.</p>
   </section>
+  </div>
   <section id="built" class="wrap">
     <h2>How it's built</h2>
     <ol class="steps">
-      <li><img src="steps/find.jpg" alt="A camera picture with boxes and joints drawn on the people" width="640" height="400" loading="lazy"><h3>Find people and their joints</h3><p>Two ready-made neural networks (programs trained on example pictures) look at every camera ten times a second. D-FINE draws a box around each person, and RTMPose marks the head, shoulders, hips, knees and ankles.</p></li>
-      <li><img src="steps/place.jpg" alt="The floor plan with an uncertain area around every sighting" width="640" height="400" loading="lazy"><h3>Place them on the floor</h3><p>My code fits an upright body to the joints in view. That gives a spot on the floor and how far off it may be, even when a counter hides the legs. Each color is one camera, and a longer shape means a less certain spot.</p></li>
-      <li><img src="steps/follow.jpg" alt="The floor plan with many short pieces of paths in different colors" width="640" height="400" loading="lazy"><h3>Follow them in each camera</h3><p>My code follows everyone inside one camera at a time. When two people cross and it is unclear who is who, it ends both paths and starts new ones, so each short piece belongs to one person.</p></li>
-      <li><img src="steps/link.jpg" alt="The floor plan with whole paths, one color per person" width="640" height="400" loading="lazy"><h3>Join the pieces into people</h3><p>Pieces that walk together on the floor at the same time are one person seen by two cameras. Across a gap, walking direction, speed and clothing colors have to fit. The surest pairs are joined first, and each path is then smoothed.</p></li>
+      <li><img src="steps/find.jpg" alt="A camera picture with boxes and joints drawn on the people" width="640" height="400" loading="lazy"><div><h3>Find people and their joints</h3><p>Two ready-made neural networks (programs trained on example pictures) look at every camera ten times a second. D-FINE draws a box around each person, and RTMPose marks the head, shoulders, hips, knees and ankles.</p></div></li>
+      <li><img src="steps/place.jpg" alt="The floor plan with an uncertain area around every sighting" width="640" height="400" loading="lazy"><div><h3>Place them on the floor</h3><p>My code fits an upright body to the joints in view. That gives a spot on the floor and how far off it may be, even when a counter hides the legs. Each color is one camera, and a longer shape means a less certain spot.</p></div></li>
+      <li><img src="steps/follow.jpg" alt="The floor plan with many short pieces of paths in different colors" width="640" height="400" loading="lazy"><div><h3>Follow them in each camera</h3><p>My code follows everyone inside one camera at a time. When two people cross and it is unclear who is who, it ends both paths and starts new ones, so each short piece belongs to one person.</p></div></li>
+      <li><img src="steps/link.jpg" alt="The floor plan with whole paths, one color per person" width="640" height="400" loading="lazy"><div><h3>Join the pieces into people</h3><p>Pieces that walk together on the floor at the same time are one person seen by two cameras. Across a gap, walking direction, speed and clothing colors have to fit. The surest pairs are joined first, and each path is then smoothed.</p></div></li>
     </ol>
     <p>The tracking is written in Python with NumPy and SciPy, and the page is plain JavaScript. The position and direction of each camera come with the recordings. No faces are recognized, and nobody is matched between recordings.</p>
   </section>
@@ -79,6 +82,8 @@
   </section>
 </main>
 <footer><div class="wrap">
+  <h2>More projects</h2>
+  <div class="more"><a href="https://tennissim.darioushclapp.com"><img src="more/tennis.webp" alt="" width="560" height="315" loading="lazy"><span>Tennis Line Calls<small>Close bounces replayed in 3D</small></span></a><a href="https://splat.darioushclapp.com"><img src="more/splat.webp" alt="" width="560" height="315" loading="lazy"><span>Video to 3D<small>A clip becomes a place to move through</small></span></a><a href="https://soccermap.darioushclapp.com"><img src="more/soccer.webp" alt="" width="560" height="315" loading="lazy"><span>Soccer Map<small>Match footage seen from above</small></span></a><a href="https://pulse.darioushclapp.com"><img src="more/pulse.webp" alt="" width="560" height="315" loading="lazy"><span>Webcam Pulse<small>A heartbeat read from skin color</small></span></a><a href="https://eyecursor.darioushclapp.com"><img src="more/eye.webp" alt="" width="560" height="315" loading="lazy"><span>Eye Cursor<small>Choosing buttons by looking at them</small></span></a></div>
   <nav><a href="https://darioushclapp.com">darioushclapp.com</a><a href="https://github.com/dsclapp6/crowd-monitoring">Code on GitHub</a><a href="licenses.txt">Licenses</a></nav>
   <p>Footage, camera positions and hospital plan: <a href="https://huggingface.co/datasets/nvidia/PhysicalAI-SmartSpaces">PhysicalAI-SmartSpaces</a> by NVIDIA, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. The recordings are shortened, made smaller and shown side by side.</p>
 </div></footer>

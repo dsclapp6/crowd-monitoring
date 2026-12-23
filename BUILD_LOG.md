@@ -64,6 +64,10 @@ The page also picked the person to start with by counting cameras, and it picked
 - An error that repeats is worse than a big one that varies, because averaging makes the program surer of it.
 - A score on the scene you work with says little. The second scene found a mistake in minutes that the first could never have shown.
 
+## A new look, a counting line and a heat map
+
+The page was plain and only followed one person. The tracks can answer more than that. You can now draw a line anywhere on the plan and see who crosses it and which way, or see where people spent their time. A person has to get 30 cm past the line before it counts, because someone standing on it would otherwise be counted again and again. `check-web.mjs` tests that.
+
 ## What's next
 
 - Estimate the cameras' positions from the pictures, so that it works in a building nobody has measured.

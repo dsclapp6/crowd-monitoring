@@ -5,16 +5,16 @@ Third-party parts of this site
                            MTMC_Tracking_2025, Hospital_000, cameras 03, 05, 06, 08, 09 and 21, with their positions and the floor plan
                            Changed: shortened, made smaller, put side by side in one video, plan cropped and faded.
   steps/                   Made from the same recordings, with drawings added. Same license.
-  font.woff2               Schibsted Grotesk, SIL Open Font License 1.1, Latin letters only. https://github.com/schibsted/schibsted-grotesk
+  font.woff2               Mona Sans, SIL Open Font License 1.1, Latin letters only. https://github.com/github/mona-sans
 
 Everything else here: MIT, Copyright (c) 2026 Darioush Clapp
 
 The full texts follow.
 
 
-======== SIL Open Font License 1.1 (Schibsted Grotesk) ========
+======== SIL Open Font License 1.1 (Mona Sans) ========
 
-Copyright 2023 The Schibsted-Grotesk Project Authors (https://github.com/schibsted/schibsted-grotesk)
+Copyright 2022 The Mona Sans Project Authors (https://github.com/github/mona-sans), with Reserved Font Name "Mona"
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
