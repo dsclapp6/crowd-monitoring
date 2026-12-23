@@ -18,5 +18,6 @@ get() {     # folder in the set, folder here, files
 }
 get MTMC_Tracking_2025/val/Hospital_000 hospital calibration.json map.png videos/Camera_{03,05,06,08,09,21}.mp4 ground_truth.json
 get MTMC_Tracking_2026/test/Warehouse_027 warehouse calibration.json videos/Camera_000{0,1,2,4,5,6}.mp4
-# another hospital recording, only for measuring: nothing was tuned on it
+# two more hospital recordings, only for measuring: nothing was tuned on them
 get MTMC_Tracking_2024/test/scene_088 heldout calibration_2025_format.json camera_{0907,0908,0914,0916,0918,0921}/video.mp4 ground_truth_2025_format.json
+get MTMC_Tracking_2024/test/scene_086 heldout2 calibration_2025_format.json camera_{0877,0879,0882,0884,0885,0886}/video.mp4 ground_truth_2025_format.json
