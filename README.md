@@ -56,11 +56,11 @@ bash fetch.sh
 
 `selfcheck.py` tests the parts that decide who is who, on made-up walkers, in seconds. `stages.py` draws the pictures of each step. The page is the `web/` folder: plain files, nothing to build.
 
-`data/` holds the recordings, and what was found in them: boxes, joints and color counts, but no pictures of people. Delete the folder to delete all of it.
+`data/` holds the recordings and, next to them, what was found: boxes, joints, color counts and paths. No cut-out pictures of people are stored. Delete the folder to delete all of it.
 
 ## How the scenes were chosen
 
-The hospital was chosen by looking at NVIDIA's published recordings for a place with several overlapping cameras, a floor plan and many people. Six of its cameras and 90 of its seconds are used. No result was corrected by hand. A recording of real people in a warehouse was tried as a second scene and left out, because one person had two numbers in plain view. The second scene for measuring was picked before any result existed. The third is the first hospital recording not used so far, with the same minute and the six cameras that have the most people in view.
+The hospital was chosen by looking at NVIDIA's published recordings for a place with several overlapping cameras, a floor plan and many people. Six of its cameras and 90 of its seconds are used. No result was corrected by hand. The person selected at the start was picked because their path is right from beginning to end. A recording of real people in a warehouse was tried as a second scene and left out, because one person had two numbers in plain view. The second scene for measuring was picked before any result existed. The third is the first hospital recording not used so far, with the same minute and the six cameras that have the most people in view.
 
 ## Credits
 
