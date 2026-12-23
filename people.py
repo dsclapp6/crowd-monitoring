@@ -29,7 +29,8 @@ class Camera:
     """P: 3x4 matrix from meters in the building to pixels. size: width, height of the picture."""
 
     def __init__(self, P, size=(1920, 1080)):
-        self.P, self.size = np.asarray(P, float), size
+        P = np.asarray(P, float)
+        self.P, self.size = P * np.sign(np.linalg.det(P[:, :3])), size      # some files flip every sign; in front of the camera is positive here
         self.at = -np.linalg.inv(self.P[:, :3]) @ self.P[:, 3]
 
     def pixel(self, xy, z):

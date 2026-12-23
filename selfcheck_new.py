@@ -32,6 +32,7 @@ cam = camera(np.array([0, 0, 1.8]), (10, 0))
 spots = np.array([[6, 0.5], [9, -1], [14, 1]])
 xy, C, good, _ = cam.place(np.stack([body(cam, s, hide=(13, 14, 15, 16)) for s in spots]))
 assert good.all() and np.linalg.norm(xy - spots, axis=1).max() < 1.0, xy
+assert np.allclose(Camera(-cam.P).P, cam.P)         # some files flip every sign
 xy, _, good, _ = cam.place(np.zeros((1, 26, 3)))
 assert not good[0]
 
